@@ -55,11 +55,11 @@ module.exports = function withVideoRenderer(config) {
     let contents = mod.modResults.contents;
     if (!contents.includes('androidx.media3:media3-transformer')) {
       const media3Deps = `
-    // AndroidX Media3 Hardware-Accelerated Video Pipeline
-    implementation "androidx.media3:media3-transformer:1.3.1"
-    implementation "androidx.media3:media3-effect:1.3.1"
-    implementation "androidx.media3:media3-common:1.3.1"
-    implementation "androidx.media3:media3-exoplayer:1.3.1"
+    // AndroidX Media3 Hardware-Accelerated Video Pipeline (aligned with expo-video 1.9.1)
+    implementation "androidx.media3:media3-transformer:1.9.1"
+    implementation "androidx.media3:media3-effect:1.9.1"
+    implementation "androidx.media3:media3-common:1.9.1"
+    implementation "androidx.media3:media3-exoplayer:1.9.1"
     // On-device yt-dlp + FFmpeg (sideloaded APK extraction on user's own IP)
     implementation "io.github.junkfood02.youtubedl-android:library:0.18.1"
     implementation "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1"

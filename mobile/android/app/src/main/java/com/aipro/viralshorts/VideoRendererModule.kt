@@ -43,6 +43,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.google.common.collect.ImmutableList
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -153,7 +154,7 @@ class VideoRendererModule(private val reactContext: ReactApplicationContext) :
                 watermarkPosition = watermarkPosition,
                 logoBitmap = logoBitmap
             )
-            val overlayEffect = OverlayEffect(listOf(overlay))
+            val overlayEffect = OverlayEffect(ImmutableList.of(overlay))
 
             val videoEffects: List<Effect> = listOf(presentationEffect, overlayEffect)
             val editedMediaItem = EditedMediaItem.Builder(mediaItem)
