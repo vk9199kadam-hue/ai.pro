@@ -1,6 +1,26 @@
-const { withAppBuildGradle, withMainApplication, withAndroidManifest } = require('@expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
+const {
+  withAppBuildGradle,
+  withMainApplication,
+  withAndroidManifest,
+  withDangerousMod,
+} = require('@expo/config-plugins');
 
 const ADMOB_APP_ID = 'ca-app-pub-7031012358166957~5588435145';
+
+function copyDirRecursive(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
 
 /**
  * Expo Config Plugin to wire Media3 GPU dependencies, VideoRendererPackage,
@@ -80,6 +100,28 @@ module.exports = function withVideoRenderer(config) {
     }
     return mod;
   });
+
+  // 3. Copy custom Kotlin native modules into generated android/ project during prebuild
+  config = withDangerousMod(config, [
+    'android',
+    async (mod) => {
+      const srcDir = path.join(mod.modRequest.projectRoot, 'plugins', 'native-android');
+      const destDir = path.join(
+        mod.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'java',
+        'com',
+        'aipro',
+        'viralshorts'
+      );
+      if (fs.existsSync(srcDir)) {
+        copyDirRecursive(srcDir, destDir);
+      }
+      return mod;
+    },
+  ]);
 
   return config;
 };
