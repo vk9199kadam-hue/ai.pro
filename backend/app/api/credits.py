@@ -44,7 +44,7 @@ def get_user_balance(user_id: str, db: Session = Depends(get_db)):
 
 @router.post("/claim-ad-reward", response_model=BalanceResponse)
 def claim_ad_reward(req: ClaimAdRewardRequest, db: Session = Depends(get_db)):
-    """Reward user with +1 clip credit after completing an AdMob rewarded ad."""
+    """Reward user with +2 clip credits after completing an AdMob rewarded ad."""
     # Check idempotency
     existing_tx = db.query(CreditTransaction).filter(
         CreditTransaction.idempotency_key == req.idempotency_key
@@ -58,10 +58,10 @@ def claim_ad_reward(req: ClaimAdRewardRequest, db: Session = Depends(get_db)):
         credit = UserCredits(user_id=req.user_id, balance=5)
         db.add(credit)
 
-    credit.balance += 1
+    credit.balance += 2
     tx = CreditTransaction(
         user_id=req.user_id,
-        amount=1,
+        amount=2,
         reason="REWARD_AD",
         idempotency_key=req.idempotency_key
     )

@@ -39,7 +39,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="dark-content" />
 
       {currentScreen === 'HOME' && (
         <View style={styles.mainShell}>
@@ -51,27 +51,31 @@ export default function App() {
             )}
           </View>
 
-          {/* 2-Tab Bottom Navigation Bar */}
-          <View style={styles.bottomNav}>
-            <TouchableOpacity
-              style={[styles.navItem, activeTab === 'HOME' && styles.navItemActive]}
-              onPress={() => setActiveTab('HOME')}
-            >
-              <Text style={styles.navIcon}>🏠</Text>
-              <Text style={[styles.navLabel, activeTab === 'HOME' && styles.navLabelActive]}>
-                Home
-              </Text>
-            </TouchableOpacity>
+          {/* Floating Lifted 2-Tab Pill Navigation Bar (safe above phone system buttons) */}
+          <View style={styles.bottomNavWrapper}>
+            <View style={styles.bottomNav}>
+              <TouchableOpacity
+                style={[styles.navItem, activeTab === 'HOME' && styles.navItemActive]}
+                onPress={() => setActiveTab('HOME')}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.navIcon}>🏠</Text>
+                <Text style={[styles.navLabel, activeTab === 'HOME' && styles.navLabelActive]}>
+                  Home
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.navItem, activeTab === 'DOWNLOADS' && styles.navItemActive]}
-              onPress={() => setActiveTab('DOWNLOADS')}
-            >
-              <Text style={styles.navIcon}>🎬</Text>
-              <Text style={[styles.navLabel, activeTab === 'DOWNLOADS' && styles.navLabelActive]}>
-                Downloads
-              </Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.navItem, activeTab === 'DOWNLOADS' && styles.navItemActive]}
+                onPress={() => setActiveTab('DOWNLOADS')}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.navIcon}>🎬</Text>
+                <Text style={[styles.navLabel, activeTab === 'DOWNLOADS' && styles.navLabelActive]}>
+                  Downloads
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       )}
@@ -95,6 +99,7 @@ export default function App() {
         <ExportScreen
           manifest={renderManifest}
           clip={selectedClip}
+          userId={userId}
           onFinish={handleExportFinish}
           onBackToCarousel={() => setCurrentScreen('CAROUSEL')}
         />
@@ -106,7 +111,7 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0D0F15',
+    backgroundColor: '#F8F9FB',
   },
   mainShell: {
     flex: 1,
@@ -114,34 +119,50 @@ const styles = StyleSheet.create({
   tabContent: {
     flex: 1,
   },
+  bottomNavWrapper: {
+    paddingHorizontal: 28,
+    paddingBottom: 22,
+    paddingTop: 6,
+    backgroundColor: '#F8F9FB',
+  },
   bottomNav: {
     flexDirection: 'row',
-    backgroundColor: '#141822',
-    borderTopWidth: 1,
-    borderTopColor: '#232938',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
+    backgroundColor: '#F5E24B',
+    borderRadius: 32,
+    padding: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 8,
   },
   navItem: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    borderRadius: 12,
+    paddingVertical: 10,
+    borderRadius: 26,
+    gap: 6,
   },
   navItemActive: {
-    backgroundColor: '#1F1B08',
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
   },
   navIcon: {
-    fontSize: 18,
-    marginBottom: 2,
+    fontSize: 16,
   },
   navLabel: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
-    color: '#8E9AA8',
+    color: '#4B4828',
   },
   navLabelActive: {
-    color: '#FFE600',
+    color: '#14171F',
+    fontWeight: '800',
   },
 });

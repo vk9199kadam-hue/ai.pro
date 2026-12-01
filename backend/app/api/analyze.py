@@ -44,12 +44,13 @@ class CleanupRequest(BaseModel):
     rendered_url: str
 
 @router.post("/analyze", response_model=AnalyzeResponse)
-async def analyze_video(request: AnalyzeRequest, background_tasks: BackgroundTasks):
+def analyze_video(request: AnalyzeRequest, background_tasks: BackgroundTasks):
     """
     Analyze YouTube video, extract speech transcript,
     and call Gemini Flash to identify viral hooks and generate Social Media Kit.
     """
-    background_tasks.add_task(cleanup_old_media, 30)
+    # Run cleanup BEFORE extracting new/cached clips so active clips are never deleted after response
+    cleanup_old_media(30)
     clean_url = (request.url or "").strip("'\" \t\r\n")
     video_id = extract_video_id(clean_url)
     if not video_id:

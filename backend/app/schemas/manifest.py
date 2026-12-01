@@ -59,6 +59,7 @@ class RenderManifest(BaseModel):
     creator_tag: Optional[str] = None
     hook_text: Optional[str] = None
     hook_enabled: bool = True
+    hook_duration: Optional[float] = 3.5
     watermark_text: Optional[str] = None
     watermark_enabled: bool = True
     watermark_position: Optional[str] = "bottom_right"

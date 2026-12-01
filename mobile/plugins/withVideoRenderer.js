@@ -1,10 +1,33 @@
-const { withAppBuildGradle, withMainApplication } = require('@expo/config-plugins');
+const { withAppBuildGradle, withMainApplication, withAndroidManifest } = require('@expo/config-plugins');
+
+const ADMOB_APP_ID = 'ca-app-pub-7031012358166957~5588435145';
 
 /**
- * Expo Config Plugin to wire Media3 GPU dependencies and VideoRendererPackage
- * automatically during `expo prebuild` / `eas build`.
+ * Expo Config Plugin to wire Media3 GPU dependencies, VideoRendererPackage,
+ * and Google AdMob App ID automatically during `expo prebuild` / `eas build`.
  */
 module.exports = function withVideoRenderer(config) {
+  // 0. Inject Google AdMob App ID into AndroidManifest.xml
+  config = withAndroidManifest(config, (mod) => {
+    const mainApp = mod.modResults.manifest.application?.[0];
+    if (mainApp) {
+      mainApp['meta-data'] = mainApp['meta-data'] || [];
+      const existing = mainApp['meta-data'].find(
+        (m) => m.$?.['android:name'] === 'com.google.android.gms.ads.APPLICATION_ID'
+      );
+      if (existing) {
+        existing.$['android:value'] = ADMOB_APP_ID;
+      } else {
+        mainApp['meta-data'].push({
+          $: {
+            'android:name': 'com.google.android.gms.ads.APPLICATION_ID',
+            'android:value': ADMOB_APP_ID,
+          },
+        });
+      }
+    }
+    return mod;
+  });
   // 1. Add AndroidX Media3 dependencies to android/app/build.gradle
   config = withAppBuildGradle(config, (mod) => {
     let contents = mod.modResults.contents;

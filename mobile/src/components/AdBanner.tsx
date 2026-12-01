@@ -11,23 +11,23 @@ export const AdBanner: React.FC<AdBannerProps> = ({ placement = 'inline' }) => {
     <View style={[styles.container, placement === 'bottom_dock' && styles.bottomDock]}>
       <View style={styles.adPill}>
         <Text style={styles.adTag}>AD</Text>
-        <Text style={styles.adTitle}>Google AdMob Test Banner</Text>
+        <Text style={styles.adTitle}>Google AdMob Banner</Text>
       </View>
-      <Text style={styles.adUnit}>Unit: {ADMOB_CONFIG.BANNER_ID.slice(0, 24)}...</Text>
+      <Text style={styles.adUnit}>Unit: {ADMOB_CONFIG.BANNER_ID.slice(0, 28)}...</Text>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#141822',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#232938',
-    borderRadius: 8,
+    borderColor: '#E5E9F0',
+    borderRadius: 14,
     paddingVertical: 10,
     paddingHorizontal: 16,
     alignItems: 'center',
-    marginVertical: 12,
+    marginVertical: 8,
   },
   bottomDock: {
     position: 'absolute',
@@ -37,32 +37,31 @@ const styles = StyleSheet.create({
     borderRadius: 0,
     marginVertical: 0,
     borderTopWidth: 1,
-    borderTopColor: '#232938',
-    backgroundColor: '#0D0F15',
+    borderTopColor: '#E5E9F0',
+    backgroundColor: '#FFFFFF',
   },
   adPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 3,
   },
   adTag: {
-    backgroundColor: '#FFE600',
-    color: '#000',
+    backgroundColor: '#F5E24B',
+    color: '#14171F',
     fontSize: 9,
     fontWeight: '900',
     paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: 3,
+    borderRadius: 4,
     marginRight: 6,
   },
   adTitle: {
-    color: '#FFF',
+    color: '#14171F',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   adUnit: {
-    color: '#667085',
+    color: '#64748B',
     fontSize: 10,
   },
 });
-

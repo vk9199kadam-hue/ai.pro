@@ -1,36 +1,35 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Share, Linking, ActivityIndicator, Alert, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Share, ActivityIndicator, Alert, ScrollView } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import { RenderManifest, ViralClip } from '../types';
 import { renderVideoOnDevice } from '../services/nativeRenderer';
 import { showInterstitialAd } from '../services/admob';
 import { saveExportedVideo } from '../services/storage';
+import { deductExportCredit } from '../services/api';
 
 interface ExportScreenProps {
   manifest: RenderManifest;
   clip: ViralClip;
+  userId: string;
   onFinish: () => void;
   onBackToCarousel: () => void;
 }
 
-export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, onFinish, onBackToCarousel }) => {
+export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, userId, onBackToCarousel }) => {
   const [progress, setProgress] = useState(0);
   const [isRendering, setIsRendering] = useState(true);
   const [outputPath, setOutputPath] = useState<string | null>(null);
-  const [renderDuration, setRenderDuration] = useState<number>(0);
 
   useEffect(() => {
     let isMounted = true;
 
     async function runExportPipeline() {
       try {
-        const startTime = Date.now();
-
         // 1. Trigger non-intrusive AdMob Interstitial during render phase
         showInterstitialAd().catch(() => {});
 
-        // 2. Execute On-Device Android Media3 Render Pipeline
+        // 2. Execute Render Pipeline
         const result = await renderVideoOnDevice(manifest, (pct) => {
           if (isMounted) setProgress(pct);
         });
@@ -55,9 +54,11 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, onFi
           }
         }
 
+        // 4. Deduct 1 credit for this completed export
+        deductExportCredit(userId, manifest.clip_id).catch(() => {});
+
         if (isMounted) {
           setOutputPath(result.outputPath);
-          setRenderDuration((Date.now() - startTime) / 1000);
           setIsRendering(false);
         }
       } catch (err: any) {
@@ -111,21 +112,11 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, onFi
     }
   };
 
-  const handleOpenApp = (scheme: string) => {
-    Linking.canOpenURL(scheme).then((supported) => {
-      if (supported) {
-        Linking.openURL(scheme);
-      } else {
-        alert('App not installed on device');
-      }
-    });
-  };
-
   return (
     <View style={styles.container}>
       {isRendering ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color="#FFE600" />
+          <ActivityIndicator size="large" color="#D97706" />
           <Text style={styles.titleText}>
             {progress < 50 ? 'Composing 9:16 Short...' : progress < 95 ? 'Saving to Phone Gallery...' : 'Finalizing Video...'}
           </Text>
@@ -133,13 +124,11 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, onFi
             {progress < 50 ? 'Applying background blur, subtitles & hook banner' : 'Saving 1080×1920 MP4 to phone'}
           </Text>
 
-          {/* Progress Bar Container */}
           <View style={styles.progressBarTrack}>
             <View style={[styles.progressBarFill, { width: `${progress}%` }]} />
           </View>
           <Text style={styles.percentText}>{progress}% Completed</Text>
 
-          {/* Quality badge */}
           <View style={styles.badgeBox}>
             <Text style={styles.badgeText}>⚡ 1080×1920 Full HD · Hardware Video Engine</Text>
           </View>
@@ -162,7 +151,9 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, onFi
             </View>
             <View style={styles.statRow}>
               <Text style={styles.statLabel}>Viral Hook</Text>
-              <Text style={[styles.statVal, { flex: 1, textAlign: 'right', marginLeft: 12 }]} numberOfLines={1}>{clip.hook_title}</Text>
+              <Text style={[styles.statVal, { flex: 1, textAlign: 'right', marginLeft: 12 }]} numberOfLines={1}>
+                {clip.hook_title}
+              </Text>
             </View>
           </View>
 
@@ -183,7 +174,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, onFi
             </Text>
           </View>
 
-          {/* Action Buttons */}
+          {/* Save / Share MP4 */}
           <TouchableOpacity style={styles.shareNowBtn} onPress={handleShareGeneral}>
             <Text style={styles.shareNowBtnText}>📥 Save Video to Phone / Share (MP4)</Text>
           </TouchableOpacity>
@@ -192,12 +183,9 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, onFi
             💡 Tap above to save the MP4 file to your Downloads or send directly to WhatsApp / Instagram
           </Text>
 
-          <TouchableOpacity style={styles.doneBtn} onPress={onFinish}>
-            <Text style={styles.doneBtnText}>⚡ Create Another Short</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.backBtn} onPress={onBackToCarousel}>
-            <Text style={styles.backBtnText}>Choose Another Moment from this Video</Text>
+          {/* Primary Button: Choose Another Moment from this Video */}
+          <TouchableOpacity style={styles.chooseAnotherBtn} onPress={onBackToCarousel}>
+            <Text style={styles.chooseAnotherBtnText}>🎬 Choose Another Moment from this Video</Text>
           </TouchableOpacity>
         </ScrollView>
       )}
@@ -208,7 +196,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, onFi
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0D0F15',
+    backgroundColor: '#F8F9FB',
     justifyContent: 'center',
     padding: 24,
   },
@@ -217,13 +205,90 @@ const styles = StyleSheet.create({
   },
   scrollCenterBox: {
     alignItems: 'center',
-    paddingVertical: 16,
+    paddingVertical: 18,
+  },
+  titleText: {
+    color: '#14171F',
+    fontSize: 22,
+    fontWeight: '800',
+    marginTop: 14,
+    textAlign: 'center',
+  },
+  subtitleText: {
+    color: '#64748B',
+    fontSize: 13,
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  progressBarTrack: {
+    width: '100%',
+    height: 12,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 6,
+    overflow: 'hidden',
+    marginTop: 28,
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#F5E24B',
+    borderRadius: 6,
+  },
+  percentText: {
+    color: '#14171F',
+    fontSize: 16,
+    fontWeight: '800',
+    marginTop: 12,
+  },
+  badgeBox: {
+    marginTop: 24,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E5E9F0',
+  },
+  badgeText: {
+    color: '#64748B',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  successIcon: {
+    fontSize: 52,
+  },
+  savedLocation: {
+    color: '#64748B',
+    fontSize: 13,
+    marginTop: 6,
+  },
+  statsCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E9F0',
+    borderRadius: 16,
+    padding: 16,
+    width: '100%',
+    marginTop: 20,
+  },
+  statRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  statLabel: {
+    color: '#64748B',
+    fontSize: 13,
+  },
+  statVal: {
+    color: '#14171F',
+    fontSize: 13,
+    fontWeight: '700',
   },
   socialKitCard: {
-    backgroundColor: '#141822',
+    backgroundColor: '#FFFDF0',
     borderWidth: 1,
-    borderColor: '#2E364A',
-    borderRadius: 14,
+    borderColor: '#EDE7C8',
+    borderRadius: 16,
     padding: 14,
     width: '100%',
     marginTop: 14,
@@ -235,171 +300,56 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   socialKitTitle: {
-    color: '#FFE600',
+    color: '#14171F',
     fontSize: 13,
     fontWeight: '800',
   },
   copyKitBtn: {
-    backgroundColor: '#1E2330',
+    backgroundColor: '#F5E24B',
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#FFE600',
+    paddingVertical: 6,
+    borderRadius: 10,
   },
   copyKitBtnText: {
-    color: '#FFE600',
+    color: '#14171F',
     fontSize: 11,
     fontWeight: '800',
   },
   kitLabel: {
-    color: '#667085',
+    color: '#64748B',
     fontSize: 11,
     fontWeight: '700',
     marginTop: 4,
   },
   kitText: {
-    color: '#E2E8F0',
+    color: '#1E293B',
     fontSize: 12,
     lineHeight: 17,
     marginTop: 2,
   },
   kitHashtags: {
-    color: '#60A5FA',
+    color: '#2563EB',
     fontSize: 12,
     fontWeight: '600',
     marginTop: 6,
-  },
-  titleText: {
-    color: '#FFF',
-    fontSize: 22,
-    fontWeight: '800',
-    marginTop: 18,
-    textAlign: 'center',
-  },
-  subtitleText: {
-    color: '#8E9AA8',
-    fontSize: 13,
-    marginTop: 6,
-    textAlign: 'center',
-  },
-  progressBarTrack: {
-    width: '100%',
-    height: 12,
-    backgroundColor: '#1E2330',
-    borderRadius: 6,
-    overflow: 'hidden',
-    marginTop: 28,
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#FFE600',
-    borderRadius: 6,
-  },
-  percentText: {
-    color: '#FFE600',
-    fontSize: 16,
-    fontWeight: '700',
-    marginTop: 12,
-  },
-  badgeBox: {
-    marginTop: 24,
-    backgroundColor: '#141822',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#232938',
-  },
-  badgeText: {
-    color: '#8E9AA8',
-    fontSize: 12,
-  },
-  successIcon: {
-    fontSize: 54,
-  },
-  savedLocation: {
-    color: '#8E9AA8',
-    fontSize: 13,
-    marginTop: 6,
-  },
-  highlightText: {
-    color: '#FFE600',
-    fontWeight: '700',
-  },
-  statsCard: {
-    backgroundColor: '#141822',
-    borderWidth: 1,
-    borderColor: '#232938',
-    borderRadius: 14,
-    padding: 16,
-    width: '100%',
-    marginTop: 24,
-  },
-  statRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-  },
-  statLabel: {
-    color: '#667085',
-    fontSize: 13,
-  },
-  statVal: {
-    color: '#FFF',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  shareHeading: {
-    color: '#8E9AA8',
-    fontSize: 13,
-    fontWeight: '600',
-    marginTop: 24,
-    marginBottom: 12,
-    alignSelf: 'flex-start',
-  },
-  socialRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '100%',
-  },
-  socialBtn: {
-    backgroundColor: '#141822',
-    borderWidth: 1,
-    borderColor: '#232938',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    flex: 1,
-    marginHorizontal: 4,
-  },
-  socialEmoji: {
-    fontSize: 20,
-    marginBottom: 4,
-  },
-  socialLabel: {
-    color: '#FFF',
-    fontSize: 11,
-    fontWeight: '600',
   },
   shareNowBtn: {
-    backgroundColor: '#1E2330',
-    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
     paddingVertical: 15,
     width: '100%',
     alignItems: 'center',
-    marginTop: 24,
-    borderWidth: 1,
-    borderColor: '#FFE600',
+    marginTop: 20,
+    borderWidth: 2,
+    borderColor: '#F5E24B',
   },
   shareNowBtnText: {
-    color: '#FFE600',
+    color: '#14171F',
     fontSize: 15,
     fontWeight: '800',
   },
   expoGoNote: {
-    color: '#8E9AA8',
+    color: '#64748B',
     fontSize: 12,
     textAlign: 'center',
     marginTop: 8,
@@ -407,27 +357,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     lineHeight: 16,
   },
-  doneBtn: {
-    backgroundColor: '#FFE600',
-    borderRadius: 12,
+  chooseAnotherBtn: {
+    backgroundColor: '#F5E24B',
+    borderRadius: 24,
     paddingVertical: 16,
     width: '100%',
     alignItems: 'center',
     marginTop: 12,
   },
-  doneBtnText: {
-    color: '#000',
-    fontSize: 15,
+  chooseAnotherBtnText: {
+    color: '#14171F',
+    fontSize: 14,
     fontWeight: '800',
   },
-  backBtn: {
-    marginTop: 14,
-    paddingVertical: 10,
-  },
-  backBtnText: {
-    color: '#667085',
-    fontSize: 13,
-    fontWeight: '600',
-  },
 });
-

@@ -1,5 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, FlatList, Alert, Share, Platform, StatusBar, ActivityIndicator } from 'react-native';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  FlatList,
+  Alert,
+  Share,
+  Platform,
+  StatusBar,
+  ActivityIndicator,
+  Modal,
+} from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { ViralClip } from '../types';
 import { resolveMediaUrl, checkClipStatus } from '../services/api';
@@ -10,19 +22,28 @@ interface CarouselScreenProps {
   onBack: () => void;
 }
 
-const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onStop: () => void }> = ({ videoUrl, clipFileId, onStop }) => {
+const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onStop: () => void }> = ({
+  videoUrl,
+  clipFileId,
+  onStop,
+}) => {
   const [isBuffering, setIsBuffering] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  const player = useVideoPlayer({
-    uri: videoUrl,
-  }, (p) => {
-    p.loop = true;
-    p.play();
-  });
+  const player = useVideoPlayer(
+    {
+      uri: videoUrl,
+    },
+    (p) => {
+      p.loop = true;
+      p.play();
+    }
+  );
 
   useEffect(() => {
     let isMounted = true;
     let pollInterval: any = null;
+    let readyResolved = false;
 
     const verifyAndPlay = async () => {
       const targetId = clipFileId || videoUrl;
@@ -30,6 +51,8 @@ const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onS
       if (!isMounted) return;
 
       if (status.ready) {
+        readyResolved = true;
+        setLoadFailed(false);
         setIsBuffering(false);
         try {
           player.replace({ uri: videoUrl });
@@ -38,11 +61,12 @@ const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onS
           console.log('[ClipVideoPlayer] Play error:', e);
         }
       } else {
-        // Poll every 1.5s until background yt-dlp extraction completes
         pollInterval = setInterval(async () => {
           const s = await checkClipStatus(targetId);
           if (s.ready && isMounted) {
+            readyResolved = true;
             clearInterval(pollInterval);
+            setLoadFailed(false);
             setIsBuffering(false);
             try {
               player.replace({ uri: videoUrl });
@@ -58,11 +82,12 @@ const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onS
     verifyAndPlay();
 
     const maxTimeout = setTimeout(() => {
-      if (isMounted && isBuffering) {
+      if (isMounted && !readyResolved) {
+        if (pollInterval) clearInterval(pollInterval);
         setIsBuffering(false);
-        player.play();
+        setLoadFailed(true);
       }
-    }, 30000);
+    }, 35000);
 
     return () => {
       isMounted = false;
@@ -75,17 +100,17 @@ const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onS
     <View style={styles.activeVideoContainer}>
       {isBuffering ? (
         <View style={styles.bufferingBox}>
-          <ActivityIndicator size="large" color="#FFE600" />
+          <ActivityIndicator size="large" color="#F5E24B" />
           <Text style={styles.bufferingTitle}>Downloading HD Clip...</Text>
           <Text style={styles.bufferingSub}>Trimming requested segment from YouTube</Text>
         </View>
+      ) : loadFailed ? (
+        <View style={styles.bufferingBox}>
+          <Text style={styles.bufferingTitle}>⚠️ Clip Still Processing or Unavailable</Text>
+          <Text style={styles.bufferingSub}>Try swiping to Clip 2 / Clip 3, or close and tap Play again.</Text>
+        </View>
       ) : (
-        <VideoView
-          style={styles.activeVideoView}
-          player={player}
-          nativeControls={true}
-          contentFit="contain"
-        />
+        <VideoView style={styles.activeVideoView} player={player} nativeControls={true} contentFit="contain" />
       )}
       <TouchableOpacity style={styles.closeVideoButton} onPress={onStop}>
         <Text style={styles.closeVideoText}>✕ Pause & Close Preview</Text>
@@ -97,6 +122,48 @@ const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onS
 export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, onSelectClip, onBack }) => {
   const [activePlayingClip, setActivePlayingClip] = useState<number | null>(null);
   const [expandedTranscript, setExpandedTranscript] = useState<{ [key: number]: boolean }>({});
+  const [showPrepPopup, setShowPrepPopup] = useState<boolean>(true);
+
+  // Poll first clip readiness and auto-dismiss the "Please wait" popup when ready
+  useEffect(() => {
+    let isMounted = true;
+    const firstClip = clips[0];
+    if (!firstClip) {
+      setShowPrepPopup(false);
+      return;
+    }
+
+    const targetId = firstClip.clip_id || firstClip.preview_url || '';
+    if (!targetId) {
+      setShowPrepPopup(false);
+      return;
+    }
+
+    let timer: any = null;
+    const checkFirst = async () => {
+      const status = await checkClipStatus(targetId);
+      if (status.ready && isMounted) {
+        setShowPrepPopup(false);
+        if (timer) clearInterval(timer);
+      }
+    };
+
+    checkFirst();
+    timer = setInterval(checkFirst, 1500);
+
+    const maxWait = setTimeout(() => {
+      if (isMounted) {
+        setShowPrepPopup(false);
+        if (timer) clearInterval(timer);
+      }
+    }, 15000);
+
+    return () => {
+      isMounted = false;
+      if (timer) clearInterval(timer);
+      clearTimeout(maxWait);
+    };
+  }, [clips]);
 
   const togglePlay = (clipNum: number) => {
     if (activePlayingClip === clipNum) {
@@ -107,12 +174,12 @@ export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, onSelectC
   };
 
   const toggleTranscript = (clipNum: number) => {
-    setExpandedTranscript(prev => ({ ...prev, [clipNum]: !prev[clipNum] }));
+    setExpandedTranscript((prev) => ({ ...prev, [clipNum]: !prev[clipNum] }));
   };
 
   const handleCopySocialKit = async (clip: ViralClip) => {
     const kit = clip.social_kit;
-    const textToShare = kit 
+    const textToShare = kit
       ? `${kit.viral_title}\n\n${kit.caption}\n\n${kit.hashtags_formatted}`
       : `${clip.hook_title}\n\n#ViralShorts #Reels #Trending`;
 
@@ -134,91 +201,99 @@ export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, onSelectC
           <Text style={styles.backText}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>🎯 {clips.length} Viral Moments Found</Text>
+        <View style={{ width: 60 }} />
       </View>
 
+      {/* Preparing Clips Wait Popup */}
+      <Modal visible={showPrepPopup} transparent animationType="fade" onRequestClose={() => setShowPrepPopup(false)}>
+        <View style={styles.popupBackdrop}>
+          <View style={styles.popupCard}>
+            <ActivityIndicator size="large" color="#D97706" />
+            <Text style={styles.popupTitle}>⏳ Preparing Your HD Clips...</Text>
+            <Text style={styles.popupSub}>
+              AI found {clips.length} viral moments! Please wait a few seconds while we download and trim your clips.
+            </Text>
+            <TouchableOpacity style={styles.popupOkBtn} onPress={() => setShowPrepPopup(false)}>
+              <Text style={styles.popupOkText}>OK, Browse Clips</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Clips List */}
       <FlatList
         data={clips}
         keyExtractor={(item) => item.clip_number.toString()}
         contentContainerStyle={styles.listContent}
+        ListFooterComponent={
+          <View style={styles.footerWrap}>
+            <TouchableOpacity style={styles.createAnotherBtn} onPress={onBack}>
+              <Text style={styles.createAnotherText}>⚡ Create Another Short (New Video Link)</Text>
+            </TouchableOpacity>
+          </View>
+        }
         renderItem={({ item }) => {
           const isPlaying = activePlayingClip === item.clip_number;
           const isTranscriptOpen = !!expandedTranscript[item.clip_number];
           const kit = item.social_kit;
-
-          // Resolve streaming MP4 URL via local direct Wi-Fi (100% reliable)
-          const streamUrl = resolveMediaUrl(item.preview_url || `/media/clips/vHwchNO-bOE_${item.clip_number}.mp4`);
+          const streamUrl = resolveMediaUrl(item.preview_url);
 
           return (
             <View style={styles.card}>
-              {/* Header: Score & Timestamp */}
+              {/* Header Badge */}
               <View style={styles.cardHeader}>
                 <View style={styles.scoreBadge}>
                   <Text style={styles.scoreText}>🔥 {item.viral_score}/100 VIRAL</Text>
                 </View>
-                <Text style={styles.timeBadge}>
+                <Text style={styles.durationText}>
                   ⏱️ {item.start_time_formatted} - {item.end_time_formatted} ({item.duration_seconds}s)
                 </Text>
               </View>
 
-              {/* Hook Title */}
               <Text style={styles.hookTitle}>"{item.hook_title}"</Text>
 
-              {/* 🎬 Real Video Player & Preview */}
-              {isPlaying ? (
-                <ClipVideoPlayerItem 
-                  videoUrl={streamUrl} 
-                  clipFileId={item.preview_url}
-                  onStop={() => setActivePlayingClip(null)} 
+              {/* Inline Video Preview Player */}
+              {isPlaying && streamUrl ? (
+                <ClipVideoPlayerItem
+                  videoUrl={streamUrl}
+                  clipFileId={item.clip_id || item.preview_url}
+                  onStop={() => setActivePlayingClip(null)}
                 />
               ) : (
-                <TouchableOpacity 
-                  style={styles.videoPreviewBox} 
-                  onPress={() => togglePlay(item.clip_number)}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.videoPlayerFrame}>
-                    <Text style={styles.videoIcon}>▶️</Text>
-                    <Text style={styles.videoStatusText}>Tap to Watch Video Clip with Sound</Text>
-                    <View style={styles.videoTimeTag}>
-                      <Text style={styles.videoTimeTagText}>{item.start_time_formatted} - {item.end_time_formatted}</Text>
-                    </View>
+                <TouchableOpacity style={styles.previewBox} onPress={() => togglePlay(item.clip_number)}>
+                  <View style={styles.playCircle}>
+                    <Text style={styles.playIcon}>▶</Text>
                   </View>
+                  <Text style={styles.previewLabel}>Tap to Play & Listen to Clip</Text>
                 </TouchableOpacity>
               )}
 
-              {/* Attention Hook Quote */}
+              {/* Viral Quote & Reasoning */}
               <View style={styles.quoteBox}>
                 <Text style={styles.quoteLabel}>Attention Hook:</Text>
                 <Text style={styles.quoteText}>{item.key_quote}</Text>
               </View>
 
-              {/* AI Why it's Viral */}
               <Text style={styles.reasonText}>💡 {item.virality_reason}</Text>
 
-              {/* 📱 AI Social Media Kit Section */}
+              {/* AI Social Media Kit Section */}
               <View style={styles.socialKitBox}>
                 <View style={styles.socialKitHeader}>
                   <Text style={styles.socialKitTitle}>📱 AI Social Media Kit</Text>
-                  <TouchableOpacity onPress={() => handleCopySocialKit(item)}>
+                  <TouchableOpacity style={styles.copyBtn} onPress={() => handleCopySocialKit(item)}>
                     <Text style={styles.copyButtonText}>📋 Share / Copy Kit</Text>
                   </TouchableOpacity>
                 </View>
 
-                {/* AI Caption */}
                 <Text style={styles.captionText}>
                   {kit?.caption || 'Check out this viral moment! Would you try this? 👇'}
                 </Text>
 
-                {/* Hashtags */}
                 <Text style={styles.hashtagsText}>
                   {kit?.hashtags_formatted || '#ViralShorts #Reels #Trending #MustWatch'}
                 </Text>
 
-                {/* Full Transcript Accordion */}
-                <TouchableOpacity 
-                  style={styles.transcriptToggle} 
-                  onPress={() => toggleTranscript(item.clip_number)}
-                >
+                <TouchableOpacity style={styles.transcriptToggle} onPress={() => toggleTranscript(item.clip_number)}>
                   <Text style={styles.transcriptToggleText}>
                     {isTranscriptOpen ? '▲ Hide Full Spoken Text' : '▼ View Full Spoken Text'}
                   </Text>
@@ -226,18 +301,13 @@ export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, onSelectC
 
                 {isTranscriptOpen && (
                   <View style={styles.transcriptContent}>
-                    <Text style={styles.transcriptBodyText}>
-                      {kit?.full_transcript || item.key_quote}
-                    </Text>
+                    <Text style={styles.transcriptBodyText}>{kit?.full_transcript || item.key_quote}</Text>
                   </View>
                 )}
               </View>
 
-              {/* Action Buttons */}
-              <TouchableOpacity 
-                style={styles.selectButton} 
-                onPress={() => onSelectClip(item)}
-              >
+              {/* Select & Edit Button */}
+              <TouchableOpacity style={styles.selectButton} onPress={() => onSelectClip(item)}>
                 <Text style={styles.selectButtonText}>✂️ Select & Edit This Video</Text>
               </TouchableOpacity>
             </View>
@@ -249,77 +319,115 @@ export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, onSelectC
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0D0F15' },
-  topBar: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    paddingHorizontal: 20, 
-    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 48) + 16 : 48, 
-    paddingBottom: 15, 
-    borderBottomWidth: 1, 
-    borderBottomColor: '#1A202C' 
+  container: { flex: 1, backgroundColor: '#F8F9FB' },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 12 : 16,
+    paddingBottom: 14,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E9F0',
   },
-  backButton: { marginRight: 15, paddingVertical: 6, paddingHorizontal: 4 },
-  backText: { color: '#FFE600', fontWeight: '700', fontSize: 15 },
-  headerTitle: { color: '#FFF', fontSize: 18, fontWeight: '700' },
-  listContent: { padding: 20 },
-  card: { backgroundColor: '#141822', borderRadius: 18, padding: 20, marginBottom: 24, borderWidth: 1, borderColor: '#232938' },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  scoreBadge: { backgroundColor: '#FF3B30', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  scoreText: { color: '#FFF', fontWeight: '800', fontSize: 12 },
-  timeBadge: { color: '#8E9AA8', fontSize: 13, fontWeight: '600' },
-  hookTitle: { color: '#FFF', fontSize: 18, fontWeight: '800', marginBottom: 12, lineHeight: 24 },
+  backButton: { padding: 8, backgroundColor: '#F1F5F9', borderRadius: 10 },
+  backText: { color: '#14171F', fontSize: 13, fontWeight: '800' },
+  headerTitle: { color: '#14171F', fontSize: 15, fontWeight: '800' },
+  listContent: { padding: 16, paddingBottom: 32 },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: '#E5E9F0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  scoreBadge: { backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+  scoreText: { color: '#DC2626', fontSize: 11, fontWeight: '800' },
+  durationText: { color: '#64748B', fontSize: 12, fontWeight: '600' },
+  hookTitle: { color: '#14171F', fontSize: 18, fontWeight: '800', marginBottom: 14, lineHeight: 24 },
 
-  /* Video Preview Box (Placeholder) */
-  videoPreviewBox: { height: 160, backgroundColor: '#090B0E', borderRadius: 12, marginBottom: 14, overflow: 'hidden', borderWidth: 1, borderColor: '#232938', justifyContent: 'center', alignItems: 'center' },
-  videoPlayerFrame: { alignItems: 'center' },
-  videoIcon: { fontSize: 40, marginBottom: 8 },
-  videoStatusText: { color: '#FFE600', fontWeight: '700', fontSize: 13 },
-  videoTimeTag: { marginTop: 6, backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
-  videoTimeTagText: { color: '#A0AEC0', fontSize: 11, fontWeight: '600' },
-
-  /* Active Real Video Player View */
-  activeVideoContainer: { height: 220, backgroundColor: '#000', borderRadius: 12, marginBottom: 14, overflow: 'hidden', borderWidth: 1, borderColor: '#FFE600' },
-  activeVideoView: { width: '100%', height: 180 },
-  closeVideoButton: { height: 40, backgroundColor: '#1A202C', justifyContent: 'center', alignItems: 'center' },
-  closeVideoText: { color: '#CBD5E1', fontSize: 12, fontWeight: '700' },
-  bufferingBox: {
-    height: 180,
+  previewBox: {
+    backgroundColor: '#14171F',
+    height: 150,
+    borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#090B0E',
-    padding: 16,
+    marginBottom: 14,
   },
-  bufferingTitle: {
-    color: '#FFE600',
-    fontWeight: '800',
-    fontSize: 14,
-    marginTop: 10,
+  playCircle: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#F5E24B', justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  playIcon: { color: '#14171F', fontSize: 18, marginLeft: 3 },
+  previewLabel: { color: '#E2E8F0', fontSize: 12, fontWeight: '600' },
+  activeVideoContainer: {
+    width: '100%',
+    height: 220,
+    backgroundColor: '#000',
+    borderRadius: 14,
+    overflow: 'hidden',
+    marginBottom: 14,
   },
-  bufferingSub: {
-    color: '#8E9AA8',
-    fontSize: 12,
-    marginTop: 4,
-    textAlign: 'center',
-  },
+  activeVideoView: { width: '100%', flex: 1 },
+  bufferingBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: '#14171F' },
+  bufferingTitle: { color: '#F5E24B', fontSize: 14, fontWeight: '800', marginTop: 12, textAlign: 'center' },
+  bufferingSub: { color: '#94A3B8', fontSize: 11, marginTop: 4, textAlign: 'center' },
+  closeVideoButton: { backgroundColor: '#1E293B', paddingVertical: 8, alignItems: 'center' },
+  closeVideoText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
 
-  quoteBox: { backgroundColor: '#0D0F15', borderRadius: 10, padding: 12, marginBottom: 12, borderLeftWidth: 3, borderLeftColor: '#FFE600' },
-  quoteLabel: { color: '#7E8B9B', fontSize: 11, fontWeight: '600', marginBottom: 3 },
-  quoteText: { color: '#E2E8F0', fontSize: 13, fontStyle: 'italic' },
-  reasonText: { color: '#94A3B8', fontSize: 12, marginBottom: 14, lineHeight: 18 },
+  quoteBox: { backgroundColor: '#FFFDF0', borderRadius: 12, padding: 12, borderLeftWidth: 3, borderLeftColor: '#F5E24B', marginBottom: 12 },
+  quoteLabel: { color: '#64748B', fontSize: 11, fontWeight: '700', marginBottom: 3 },
+  quoteText: { color: '#14171F', fontSize: 13, fontStyle: 'italic', lineHeight: 19 },
+  reasonText: { color: '#475569', fontSize: 13, lineHeight: 18, marginBottom: 14 },
 
-  /* Social Kit Box */
-  socialKitBox: { backgroundColor: '#0A0C10', borderRadius: 12, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: '#1F2937' },
+  socialKitBox: { backgroundColor: '#F8FAFC', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 14 },
   socialKitHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  socialKitTitle: { color: '#FFF', fontWeight: '800', fontSize: 13 },
-  copyButtonText: { color: '#FFE600', fontWeight: '700', fontSize: 12 },
-  captionText: { color: '#CBD5E1', fontSize: 12, lineHeight: 17, marginBottom: 8 },
-  hashtagsText: { color: '#38BDF8', fontSize: 11, fontWeight: '600', lineHeight: 16, marginBottom: 8 },
-  transcriptToggle: { paddingVertical: 4, alignItems: 'center' },
-  transcriptToggleText: { color: '#94A3B8', fontSize: 11, fontWeight: '600' },
-  transcriptContent: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#1F2937' },
-  transcriptBodyText: { color: '#E2E8F0', fontSize: 12, lineHeight: 18, fontStyle: 'italic' },
+  socialKitTitle: { color: '#14171F', fontSize: 12, fontWeight: '800' },
+  copyBtn: { backgroundColor: '#FFFDF0', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: '#E5CE20' },
+  copyButtonText: { color: '#14171F', fontSize: 11, fontWeight: '700' },
+  captionText: { color: '#334155', fontSize: 12, lineHeight: 18, marginBottom: 6 },
+  hashtagsText: { color: '#2563EB', fontSize: 12, fontWeight: '600', marginBottom: 8 },
+  transcriptToggle: { alignItems: 'center', paddingVertical: 6, borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  transcriptToggleText: { color: '#64748B', fontSize: 11, fontWeight: '700' },
+  transcriptContent: { backgroundColor: '#FFFFFF', padding: 10, borderRadius: 8, marginTop: 6, borderWidth: 1, borderColor: '#E2E8F0' },
+  transcriptBodyText: { color: '#334155', fontSize: 11, lineHeight: 16 },
 
-  selectButton: { backgroundColor: '#FFE600', borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
-  selectButtonText: { color: '#000', fontWeight: '800', fontSize: 14 }
+  selectButton: { backgroundColor: '#F5E24B', borderRadius: 24, paddingVertical: 14, alignItems: 'center' },
+  selectButtonText: { color: '#14171F', fontSize: 15, fontWeight: '800' },
+
+  footerWrap: { paddingTop: 6, paddingBottom: 24 },
+  createAnotherBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    paddingVertical: 15,
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#F5E24B',
+  },
+  createAnotherText: { color: '#14171F', fontSize: 15, fontWeight: '800' },
+
+  popupBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)', justifyContent: 'center', padding: 26 },
+  popupCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E5E9F0',
+  },
+  popupTitle: { color: '#14171F', fontSize: 17, fontWeight: '800', marginTop: 14, textAlign: 'center' },
+  popupSub: { color: '#64748B', fontSize: 13, textAlign: 'center', marginTop: 8, lineHeight: 19 },
+  popupOkBtn: {
+    backgroundColor: '#F5E24B',
+    borderRadius: 20,
+    paddingHorizontal: 24,
+    paddingVertical: 11,
+    marginTop: 18,
+  },
+  popupOkText: { color: '#14171F', fontSize: 13, fontWeight: '800' },
 });

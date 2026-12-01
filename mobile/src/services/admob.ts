@@ -5,13 +5,13 @@
  */
 
 export const ADMOB_CONFIG = {
-  // Official Google Android Test Ad Units
-  BANNER_ID: 'ca-app-pub-3940256099942544/6300978111',
-  INTERSTITIAL_ID: 'ca-app-pub-3940256099942544/1033173712',
-  REWARDED_VIDEO_ID: 'ca-app-pub-3940256099942544/5224354917',
+  // Production Google AdMob Android Ad Units (ClipSnap AI)
+  BANNER_ID: 'ca-app-pub-7031012358166957/1775689350',
+  INTERSTITIAL_ID: 'ca-app-pub-7031012358166957/8785444129',
+  REWARDED_VIDEO_ID: 'ca-app-pub-7031012358166957/6159280780',
   
   // App ID from AdMob Console
-  APP_ID: 'ca-app-pub-3940256099942544~3347511713',
+  APP_ID: 'ca-app-pub-7031012358166957~5588435145',
 };
 
 /**

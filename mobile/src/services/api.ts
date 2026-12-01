@@ -5,8 +5,8 @@ import { AnalyzeResponse, RenderManifest } from '../types';
 export const LOCAL_SERVER_IP = '10.125.178.89:8000';
 export const LOCAL_BASE_URL = `http://${LOCAL_SERVER_IP}`;
 
-// Active public tunnel (fallback for cellular data)
-export const PUBLIC_TUNNEL_URL = 'https://d7d2fbfd66b6a9.app.lhr.life';
+// Active public tunnel (leave empty on local Wi-Fi dev so dead tunnels never cause fake 502s)
+export const PUBLIC_TUNNEL_URL = '';
 
 // Resolve streaming media URL: Use direct local Wi-Fi connection with full MP4 byte-range support
 export const resolveMediaUrl = (path?: string | null): string => {
@@ -21,18 +21,18 @@ export const resolveMediaUrl = (path?: string | null): string => {
 
 export const apiClient = axios.create({
   baseURL: `${LOCAL_BASE_URL}/api/v1`,
-  timeout: 120000, // 2 minutes: AI transcript and hook analysis takes ~30-60s
+  timeout: 180000, // 3 minutes: handles Gemini transient 503 failover cleanly
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Resilient Fallback: Only retry on public tunnel if local Wi-Fi has a network/connection failure (!error.response)
+// Resilient Fallback: Only retry on public tunnel if one is explicitly configured
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config;
-    if (!error.response && config && !config.__isRetry) {
+    if (PUBLIC_TUNNEL_URL && !error.response && config && !config.__isRetry) {
       config.__isRetry = true;
       config.baseURL = `${PUBLIC_TUNNEL_URL}/api/v1`;
       return axios(config);
@@ -76,6 +76,15 @@ export const claimAdRewardCredit = async (userId: string): Promise<number> => {
   const response = await apiClient.post<{ user_id: string; balance: number }>('/credits/claim-ad-reward', {
     user_id: userId,
     idempotency_key: `ad_${Date.now()}_${Math.random()}`,
+  });
+  return response.data.balance;
+};
+
+export const deductExportCredit = async (userId: string, clipId: string): Promise<number> => {
+  const response = await apiClient.post<{ user_id: string; balance: number }>('/credits/deduct-export', {
+    user_id: userId,
+    clip_id: clipId,
+    idempotency_key: `exp_${clipId}_${Date.now()}`,
   });
   return response.data.balance;
 };

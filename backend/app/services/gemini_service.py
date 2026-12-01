@@ -8,9 +8,9 @@ from app.core.config import settings
 
 ACTIVE_MODELS = [
     "gemini-2.5-flash",
+    "gemini-3.8-flash",
     "gemini-3.5-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-3.7-flash"
+    "gemini-3.5-flash-lite"
 ]
 
 class GeminiKeyPool:
@@ -26,6 +26,7 @@ class GeminiKeyPool:
         self._current_index = 0
         self._key_stats: Dict[str, Dict[str, Any]] = {}
         self._clients: Dict[str, genai.Client] = {}
+        self._unsupported_models: set = set()  # (masked_key, model_name) pairs that returned 404
         self.refresh_keys()
 
     def _mask_key(self, key: str) -> str:
@@ -50,7 +51,10 @@ class GeminiKeyPool:
                         "last_used_timestamp": 0.0
                     }
                 if k not in self._clients:
-                    self._clients[k] = genai.Client(api_key=k)
+                    self._clients[k] = genai.Client(
+                        api_key=k,
+                        http_options=types.HttpOptions(timeout=15000),
+                    )
             return active_keys
 
     def get_next_client(self) -> Tuple[genai.Client, str]:
@@ -197,6 +201,8 @@ Respond ONLY in valid JSON matching this schema:
         
         # Inner loop: Try active flash models on this key
         for model_name in ACTIVE_MODELS:
+            if (masked_key, model_name) in key_pool._unsupported_models:
+                continue
             try:
                 response = client.models.generate_content(
                     model=model_name,
@@ -212,8 +218,17 @@ Respond ONLY in valid JSON matching this schema:
 
             except Exception as e:
                 err_str = str(e).lower()
+                # If key is invalid / revoked (401), quarantine immediately and move to next key
+                if "401" in err_str or "unauthenticated" in err_str or "api key not valid" in err_str:
+                    print(f"Key {masked_key} invalid (401). Quarantining for 1h and rotating to next key...")
+                    key_pool.report_rate_limit(masked_key, cooldown_seconds=3600)
+                    break
+                # Remember 404 unsupported models for this key so we never waste time retrying them
+                elif "404" in err_str or "not_found" in err_str:
+                    key_pool._unsupported_models.add((masked_key, model_name))
+                    continue
                 # If Google returns 429 / resource exhausted / rate limit
-                if "429" in err_str or "resource_exhausted" in err_str or "quota" in err_str:
+                elif "429" in err_str or "resource_exhausted" in err_str or "quota" in err_str:
                     print(f"Key {masked_key} rate-limited on {model_name}. Marking cooldown and rotating to next key...")
                     key_pool.report_rate_limit(masked_key, cooldown_seconds=60)
                     break # Break out of inner model loop to try the next key immediately!

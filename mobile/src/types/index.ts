@@ -58,6 +58,7 @@ export interface RenderManifest {
   creator_tag?: string;
   hook_text?: string;
   hook_enabled?: boolean;
+  hook_duration?: number; // -1 for full video, or seconds > 0
   watermark_text?: string;
   watermark_enabled?: boolean;
   watermark_position?: string;

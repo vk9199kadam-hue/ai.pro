@@ -53,6 +53,7 @@ def resolve_youtube_streams(video_url: str) -> Optional[Tuple[str, Optional[str]
         ytdlp_bin,
         "--no-playlist",
         "--no-warnings",
+        "--socket-timeout", "15",
         "-g",
         "--extractor-args", "youtube:player_client=android,web",
         "-f", "best[height<=720][ext=mp4]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]",
@@ -64,7 +65,7 @@ def resolve_youtube_streams(video_url: str) -> Optional[Tuple[str, Optional[str]
             env=_build_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=20,
+            timeout=25,
         )
         if res.returncode == 0:
             urls = [line.strip() for line in res.stdout.decode("utf-8", errors="ignore").splitlines() if line.strip().startswith("http")]
@@ -95,6 +96,10 @@ def extract_clip_section(
     output_path = os.path.join(MEDIA_CLIPS_DIR, output_filename)
 
     if os.path.exists(output_path) and os.path.getsize(output_path) > 10000:
+        try:
+            os.utime(output_path, None)
+        except Exception:
+            pass
         print(f"[clip_extractor] Clip {clip_id} already cached ({os.path.getsize(output_path)} bytes)")
         return output_path
 
@@ -138,11 +143,12 @@ def extract_clip_section(
         except Exception as e:
             print(f"[clip_extractor] ⚠️ Fast-seek fallback for {clip_id}: {e}")
 
-    # Fallback Path: yt-dlp section download (720p cap, no slow keyframe re-encode)
+    # Fallback Path: yt-dlp section download (720p cap, with 1 automatic retry on transient error)
     section_arg = f"*{format_timestamp(start_sec)}-{format_timestamp(end_sec)}"
     fallback_cmd = [
         ytdlp_bin,
         "--no-playlist",
+        "--socket-timeout", "15",
         "--ffmpeg-location", VENV_BIN_DIR,
         "--extractor-args", "youtube:player_client=android,web",
         "--download-sections", section_arg,
@@ -150,17 +156,20 @@ def extract_clip_section(
         "-o", temp_output_path,
         video_source,
     ]
-    try:
-        print(f"[clip_extractor] Downloading section {section_arg} for clip {clip_id}...")
-        result = subprocess.run(fallback_cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
-        if result.returncode == 0 and os.path.exists(temp_output_path) and os.path.getsize(temp_output_path) > 5000:
-            os.replace(temp_output_path, output_path)
-            print(f"[clip_extractor] ✅ Clip extracted successfully: {output_path} ({os.path.getsize(output_path)} bytes)")
-            return output_path
-        else:
-            stderr_msg = result.stderr.decode("utf-8", errors="ignore")
-            print(f"[clip_extractor] ⚠️ Extraction failed with code {result.returncode}: {stderr_msg[:300]}")
-            return None
-    except Exception as e:
-        print(f"[clip_extractor] ❌ Error during extraction of {clip_id}: {str(e)}")
-        return None
+    for attempt in range(2):
+        try:
+            print(f"[clip_extractor] Downloading section {section_arg} for clip {clip_id} (attempt {attempt + 1})...")
+            result = subprocess.run(fallback_cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+            if result.returncode == 0 and os.path.exists(temp_output_path) and os.path.getsize(temp_output_path) > 5000:
+                os.replace(temp_output_path, output_path)
+                print(f"[clip_extractor] ✅ Clip extracted successfully: {output_path} ({os.path.getsize(output_path)} bytes)")
+                return output_path
+            else:
+                stderr_msg = result.stderr.decode("utf-8", errors="ignore")
+                print(f"[clip_extractor] ⚠️ Extraction failed (attempt {attempt + 1}) code {result.returncode}: {stderr_msg[-300:]}")
+                if attempt == 0:
+                    import time
+                    time.sleep(1.5)
+        except Exception as e:
+            print(f"[clip_extractor] ❌ Error during extraction of {clip_id} (attempt {attempt + 1}): {str(e)}")
+    return None

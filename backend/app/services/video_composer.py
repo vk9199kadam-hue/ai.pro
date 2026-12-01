@@ -87,6 +87,7 @@ def generate_ass_subtitles(
     trim_start: float = 0.0,
     trim_end: Optional[float] = None,
     hook_enabled: bool = True,
+    hook_duration: Optional[float] = 3.5,
     captions_enabled: bool = True,
     watermark_enabled: bool = True,
     watermark_position: str = "bottom_right"
@@ -121,10 +122,14 @@ def generate_ass_subtitles(
 
     has_events = False
 
-    # 1. Opening Hook Headline (0.00 to 3.50s)
+    # 1. Opening Hook Headline (configurable duration, or full video when hook_duration < 0)
     clean_hook = clean_text_for_ass(hook_text)
     if hook_enabled and clean_hook:
-        hook_end = min(3.5, effective_duration)
+        if hook_duration is not None and hook_duration < 0:
+            hook_end = effective_duration
+        else:
+            dur_val = float(hook_duration) if (hook_duration is not None and hook_duration > 0) else 3.5
+            hook_end = min(dur_val, effective_duration)
         start_ts = format_ass_time(0.0)
         end_ts = format_ass_time(hook_end)
         ass_lines.append(f"Dialogue: 1,{start_ts},{end_ts},Hook,,0,0,0,,{clean_hook}")
@@ -211,6 +216,7 @@ def render_edited_short(manifest: Dict[str, Any]) -> str:
     logo_base64 = manifest.get("logo_base64")
     hook_text = manifest.get("hook_text")
     hook_enabled = manifest.get("hook_enabled", True)
+    hook_duration = manifest.get("hook_duration", 3.5)
     words = manifest.get("words", [])
 
     print(f"[video_composer] Starting composition for clip_id='{clip_id}', source_url='{source_url}'")
@@ -272,6 +278,7 @@ def render_edited_short(manifest: Dict[str, Any]) -> str:
         trim_start=trim_start,
         trim_end=trim_end if trim_end > trim_start else None,
         hook_enabled=hook_enabled,
+        hook_duration=hook_duration,
         captions_enabled=captions_enabled,
         watermark_enabled=watermark_enabled,
         watermark_position=watermark_position

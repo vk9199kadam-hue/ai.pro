@@ -30,9 +30,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
     }
 
     if (credits < 1) {
-      Alert.alert('No Credits Left', 'Watch a quick 30s ad to get 1 free clip credit!', [
+      Alert.alert('No Credits Left', 'Watch 1 quick ad to get +2 free clip credits!', [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Watch Ad (+1 Credit)', onPress: handleWatchAd }
+        { text: 'Watch Ad (+2 Credits)', onPress: handleWatchAd }
       ]);
       return;
     }
@@ -58,7 +58,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
       await showRewardedVideoAd();
       const newBal = await claimAdRewardCredit(userId);
       setCredits(newBal);
-      Alert.alert('🎉 Bonus Earned!', '+1 Free Clip Credit added to your balance.');
+      Alert.alert('🎉 Bonus Earned!', '+2 Free Clip Credits added to your balance.');
     } catch {
       Alert.alert('Ad Error', 'Could not load rewarded video. Please try again later.');
     }
@@ -68,9 +68,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       {/* Header & Credit Balance */}
       <View style={styles.headerRow}>
-        <Text style={styles.appTitle}>ClipSnap <Text style={styles.aiBadge}>AI</Text></Text>
+        <View>
+          <Text style={styles.greetingText}>ClipSnap Studio</Text>
+          <Text style={styles.appTitle}>ClipSnap <Text style={styles.aiBadge}>AI</Text></Text>
+        </View>
         <TouchableOpacity style={styles.creditPill} onPress={handleWatchAd}>
-          <Text style={styles.creditText}>⚡ {credits} Credits (+ Free)</Text>
+          <Text style={styles.creditText}>⚡ {credits} Credits (+2 Free)</Text>
         </TouchableOpacity>
       </View>
 
@@ -82,7 +85,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
         <TextInput
           style={styles.input}
           placeholder="https://youtube.com/watch?v=..."
-          placeholderTextColor="#666"
+          placeholderTextColor="#94A3B8"
           value={url}
           onChangeText={setUrl}
           autoCapitalize="none"
@@ -110,7 +113,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
         >
           {loading ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-              <ActivityIndicator color="#000" style={{ marginRight: 8 }} />
+              <ActivityIndicator color="#14171F" style={{ marginRight: 8 }} />
               <Text style={styles.primaryButtonText}>AI Finding {numClips} Hooks (~30s)...</Text>
             </View>
           ) : (
@@ -119,8 +122,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
         </TouchableOpacity>
       </View>
 
+      {/* Feature Highlights Pastel Cards */}
+      <View style={styles.featureRow}>
+        <View style={[styles.featureCard, { backgroundColor: '#F3FBF4' }]}>
+          <Text style={styles.featureIcon}>🎯</Text>
+          <Text style={styles.featureTitle}>AI Hooks</Text>
+          <Text style={styles.featureSub}>Auto captions & titles</Text>
+        </View>
+        <View style={[styles.featureCard, { backgroundColor: '#F5F3FF' }]}>
+          <Text style={styles.featureIcon}>📱</Text>
+          <Text style={styles.featureTitle}>9:16 Ready</Text>
+          <Text style={styles.featureSub}>Blur, logo & handle</Text>
+        </View>
+      </View>
+
       {/* AdMob Banner Dock */}
-      <View style={{ marginTop: 22 }}>
+      <View style={{ marginTop: 18 }}>
         <AdBanner placement="inline" />
       </View>
     </ScrollView>
@@ -128,24 +145,50 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0D0F15' },
-  content: { padding: 20, paddingBottom: 32 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 24, marginBottom: 15 },
-  appTitle: { fontSize: 26, fontWeight: '800', color: '#FFF' },
-  aiBadge: { color: '#FFE600' },
-  creditPill: { backgroundColor: '#1E2330', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#FFE600' },
-  creditText: { color: '#FFE600', fontWeight: '700', fontSize: 13 },
-  tagline: { fontSize: 15, color: '#8E9AA8', marginBottom: 25 },
-  card: { backgroundColor: '#141822', borderRadius: 16, padding: 18, borderWidth: 1, borderColor: '#232938' },
-  cardLabel: { color: '#FFF', fontSize: 14, fontWeight: '600', marginBottom: 10 },
-  input: { backgroundColor: '#0D0F15', borderRadius: 10, padding: 14, color: '#FFF', fontSize: 14, borderWidth: 1, borderColor: '#2A3142', marginBottom: 14 },
-  clipCountLabel: { color: '#8E9AA8', fontSize: 12, fontWeight: '600', marginBottom: 8 },
-  clipCountRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6, marginBottom: 16 },
-  clipCountPill: { flex: 1, backgroundColor: '#0D0F15', borderRadius: 8, paddingVertical: 8, alignItems: 'center', borderWidth: 1, borderColor: '#2A3142' },
-  clipCountPillActive: { backgroundColor: '#1F1B08', borderColor: '#FFE600' },
-  clipCountText: { color: '#8E9AA8', fontSize: 11, fontWeight: '700' },
-  clipCountTextActive: { color: '#FFE600' },
-  primaryButton: { backgroundColor: '#FFE600', borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
+  container: { flex: 1, backgroundColor: '#F8F9FB' },
+  content: { padding: 20, paddingBottom: 16 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 12 },
+  greetingText: { fontSize: 12, color: '#64748B', fontWeight: '600' },
+  appTitle: { fontSize: 26, fontWeight: '800', color: '#14171F' },
+  aiBadge: { color: '#D97706' },
+  creditPill: { backgroundColor: '#FFFDF0', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 24, borderWidth: 1.5, borderColor: '#F5E24B' },
+  creditText: { color: '#14171F', fontWeight: '800', fontSize: 12 },
+  tagline: { fontSize: 14, color: '#64748B', marginBottom: 20, lineHeight: 20 },
+  card: {
+    backgroundColor: '#FFFDF0',
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#EDE7C8',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  cardLabel: { color: '#14171F', fontSize: 15, fontWeight: '700', marginBottom: 10 },
+  input: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 14,
+    color: '#14171F',
+    fontSize: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 16,
+  },
+  clipCountLabel: { color: '#475569', fontSize: 12, fontWeight: '700', marginBottom: 8 },
+  clipCountRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6, marginBottom: 18 },
+  clipCountPill: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 10, paddingVertical: 9, alignItems: 'center', borderWidth: 1, borderColor: '#E2E8F0' },
+  clipCountPillActive: { backgroundColor: '#F5E24B', borderColor: '#E5CE20' },
+  clipCountText: { color: '#64748B', fontSize: 11, fontWeight: '700' },
+  clipCountTextActive: { color: '#14171F', fontWeight: '800' },
+  primaryButton: { backgroundColor: '#F5E24B', borderRadius: 24, paddingVertical: 14, alignItems: 'center' },
   buttonDisabled: { opacity: 0.6 },
-  primaryButtonText: { color: '#000', fontSize: 15, fontWeight: '700' },
+  primaryButtonText: { color: '#14171F', fontSize: 15, fontWeight: '800' },
+  featureRow: { flexDirection: 'row', gap: 12, marginTop: 16 },
+  featureCard: { flex: 1, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E5E9F0' },
+  featureIcon: { fontSize: 20, marginBottom: 6 },
+  featureTitle: { fontSize: 14, fontWeight: '800', color: '#14171F' },
+  featureSub: { fontSize: 12, color: '#64748B', marginTop: 2 },
 });

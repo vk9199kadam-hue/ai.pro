@@ -453,6 +453,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       creator_tag: session.branding.enabled ? session.branding.watermarkText : undefined,
       hook_text: session.hook.enabled ? session.hook.text : undefined,
       hook_enabled: session.hook.enabled,
+      hook_duration: session.hook.displayDuration,
       watermark_text: session.branding.enabled ? session.branding.watermarkText : undefined,
       watermark_enabled: session.branding.enabled,
       watermark_position: session.branding.position,
@@ -575,8 +576,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               />
             </View>
 
-            {/* Opening Hook Headline Banner (0 to 3.5s) */}
-            {session.hook.enabled && currentTime <= session.hook.displayDuration ? (
+            {/* Opening Hook Headline Banner (configurable duration or Full Video when < 0) */}
+            {session.hook.enabled && (session.hook.displayDuration < 0 || currentTime <= session.hook.displayDuration) ? (
               <View style={[
                 styles.hookBannerContainer, 
                 { backgroundColor: session.hook.backgroundColor }
@@ -896,7 +897,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           {activeTab === 'hook' && (
             <View>
               <Text style={styles.toolTitle}>Opening Attention Hook Banner</Text>
-              <Text style={styles.subLabel}>Banner Text (Appears 0–3.5s)</Text>
+              <Text style={styles.subLabel}>
+                Banner Text ({session.hook.displayDuration < 0 ? 'Full Video' : `0–${session.hook.displayDuration}s`})
+              </Text>
               <TextInput
                 style={styles.textInput}
                 value={session.hook.text}
@@ -907,8 +910,42 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   });
                 }}
                 placeholder="Hook Headline..."
-                placeholderTextColor="#666"
+                placeholderTextColor="#94A3B8"
               />
+
+              <Text style={styles.subLabel}>Hook Display Duration</Text>
+              <View style={styles.hookDurationRow}>
+                {[
+                  { label: '3.5s', val: 3.5 },
+                  { label: '5s', val: 5 },
+                  { label: '10s', val: 10 },
+                  { label: 'Full Video', val: -1 },
+                ].map((opt) => (
+                  <TouchableOpacity
+                    key={opt.label}
+                    style={[
+                      styles.hookDurationPill,
+                      session.hook.displayDuration === opt.val && styles.hookDurationPillActive,
+                    ]}
+                    onPress={() => {
+                      pushStateChange({
+                        ...session,
+                        hook: { ...session.hook, displayDuration: opt.val, enabled: true },
+                      });
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.hookDurationText,
+                        session.hook.displayDuration === opt.val && styles.hookDurationTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
               <View style={styles.hookToggleRow}>
                 <Text style={styles.subLabel}>Banner Active:</Text>
                 <TouchableOpacity 
@@ -1084,7 +1121,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0A0C10' },
+  container: { flex: 1, backgroundColor: '#F8F9FB' },
   topHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1093,43 +1130,43 @@ const styles = StyleSheet.create({
     paddingTop: STATUSBAR_OFFSET,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1A202C',
-    backgroundColor: '#0A0C10',
+    borderBottomColor: '#E5E9F0',
+    backgroundColor: '#FFFFFF',
     zIndex: 999,
-    elevation: 10,
+    elevation: 4,
   },
   headerBtn: { 
     paddingVertical: 10, 
     paddingHorizontal: 16,
-    backgroundColor: '#141822',
-    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#232938',
+    borderColor: '#E2E8F0',
     minHeight: 44,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 1000,
   },
-  headerBtnText: { color: '#FFE600', fontWeight: '800', fontSize: 14 },
+  headerBtnText: { color: '#14171F', fontWeight: '800', fontSize: 14 },
   historyControls: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  historyBtn: { backgroundColor: '#1A202C', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
-  btnDisabled: { opacity: 0.25 },
-  historyBtnText: { color: '#FFF', fontSize: 16, fontWeight: '700' },
+  historyBtn: { backgroundColor: '#F1F5F9', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
+  btnDisabled: { opacity: 0.35 },
+  historyBtnText: { color: '#14171F', fontSize: 16, fontWeight: '700' },
   exportHeaderBtn: { 
-    backgroundColor: '#FFE600', 
+    backgroundColor: '#F5E24B', 
     paddingHorizontal: 20, 
     paddingVertical: 10, 
-    borderRadius: 10,
+    borderRadius: 22,
     minHeight: 44,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#FFE600',
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
-    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
     zIndex: 1000,
   },
-  exportHeaderBtnText: { color: '#000', fontWeight: '900', fontSize: 14 },
+  exportHeaderBtnText: { color: '#14171F', fontWeight: '900', fontSize: 14 },
 
   scrollArea: { flex: 1 },
   scrollContent: { alignItems: 'center', paddingVertical: 14 },
@@ -1335,20 +1372,22 @@ const styles = StyleSheet.create({
   },
   magicBtn: {
     flex: 1,
-    backgroundColor: '#FFE600',
-    paddingVertical: 10,
-    borderRadius: 10,
+    backgroundColor: '#F5E24B',
+    paddingVertical: 11,
+    borderRadius: 20,
     alignItems: 'center',
   },
-  magicBtnText: { color: '#000', fontWeight: '800', fontSize: 13 },
+  magicBtnText: { color: '#14171F', fontWeight: '800', fontSize: 13 },
   resetBtn: {
-    backgroundColor: '#1E293B',
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 11,
+    borderRadius: 20,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  resetBtnText: { color: '#94A3B8', fontWeight: '700', fontSize: 12 },
+  resetBtnText: { color: '#64748B', fontWeight: '700', fontSize: 12 },
 
   /* Tool Category Pills Bar */
   pillBar: {
@@ -1357,64 +1396,67 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   pill: {
-    backgroundColor: '#141822',
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
     marginRight: 8,
     borderWidth: 1,
-    borderColor: '#232938',
+    borderColor: '#E2E8F0',
   },
   pillActive: {
-    backgroundColor: '#1E293B',
-    borderColor: '#FFE600',
+    backgroundColor: '#F5E24B',
+    borderColor: '#E5CE20',
   },
-  pillText: { color: '#94A3B8', fontWeight: '700', fontSize: 12 },
-  pillTextActive: { color: '#FFE600' },
+  pillText: { color: '#64748B', fontWeight: '700', fontSize: 12 },
+  pillTextActive: { color: '#14171F', fontWeight: '800' },
 
   /* Dynamic Tool Card */
   toolControlCard: {
     width: '94%',
-    backgroundColor: '#141822',
-    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#232938',
+    borderColor: '#E5E9F0',
+    marginBottom: 24,
   },
-  toolTitle: { color: '#FFF', fontWeight: '800', fontSize: 14, marginBottom: 12 },
-  subLabel: { color: '#94A3B8', fontSize: 12, fontWeight: '600', marginBottom: 6, marginTop: 4 },
+  toolTitle: { color: '#14171F', fontWeight: '800', fontSize: 14, marginBottom: 12 },
+  subLabel: { color: '#64748B', fontSize: 12, fontWeight: '700', marginBottom: 6, marginTop: 4 },
   optionRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   stylePill: {
     flex: 1,
-    backgroundColor: '#0D0F15',
+    backgroundColor: '#F8FAFC',
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#232938',
+    borderColor: '#E2E8F0',
   },
   stylePillActive: {
-    borderColor: '#FFE600',
-    backgroundColor: '#1E2430',
+    borderColor: '#F5E24B',
+    backgroundColor: '#FFFDF0',
   },
-  stylePillTitle: { color: '#FFF', fontWeight: '800', fontSize: 12, marginBottom: 2 },
-  stylePillSub: { color: '#718096', fontSize: 10 },
+  stylePillTitle: { color: '#14171F', fontWeight: '800', fontSize: 12, marginBottom: 2 },
+  stylePillSub: { color: '#64748B', fontSize: 10 },
   actionRowBtn: {
-    backgroundColor: '#1E293B',
+    backgroundColor: '#FFFDF0',
     paddingVertical: 10,
-    borderRadius: 8,
+    borderRadius: 10,
     alignItems: 'center',
     marginTop: 4,
+    borderWidth: 1,
+    borderColor: '#EDE7C8',
   },
-  actionRowBtnText: { color: '#FFE600', fontWeight: '700', fontSize: 12 },
+  actionRowBtnText: { color: '#14171F', fontWeight: '700', fontSize: 12 },
 
   textInput: {
-    backgroundColor: '#0D0F15',
-    color: '#FFF',
-    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    color: '#14171F',
+    borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderWidth: 1,
-    borderColor: '#232938',
+    borderColor: '#E2E8F0',
     fontSize: 13,
     marginBottom: 10,
   },
@@ -1426,42 +1468,58 @@ const styles = StyleSheet.create({
   },
   cornerBtn: {
     flexBasis: '48%',
-    backgroundColor: '#0D0F15',
+    backgroundColor: '#F8FAFC',
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 10,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#232938',
+    borderColor: '#E2E8F0',
   },
-  cornerBtnActive: { borderColor: '#FFE600', backgroundColor: '#1E2430' },
-  cornerBtnText: { color: '#CBD5E1', fontSize: 10, fontWeight: '700' },
+  cornerBtnActive: { borderColor: '#E5CE20', backgroundColor: '#FFFDF0' },
+  cornerBtnText: { color: '#14171F', fontSize: 10, fontWeight: '700' },
   pickLogoBtn: {
-    backgroundColor: '#1E293B',
+    backgroundColor: '#F1F5F9',
     paddingVertical: 10,
-    borderRadius: 8,
+    borderRadius: 10,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  pickLogoBtnText: { color: '#38BDF8', fontWeight: '700', fontSize: 12 },
+  pickLogoBtnText: { color: '#14171F', fontWeight: '700', fontSize: 12 },
+
+  hookDurationRow: { flexDirection: 'row', gap: 6, marginBottom: 12 },
+  hookDurationPill: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  hookDurationPillActive: { backgroundColor: '#F5E24B', borderColor: '#E5CE20' },
+  hookDurationText: { color: '#64748B', fontSize: 11, fontWeight: '700' },
+  hookDurationTextActive: { color: '#14171F', fontWeight: '800' },
 
   hookToggleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
-  toggleBtn: { backgroundColor: '#334155', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 6 },
-  toggleBtnActive: { backgroundColor: '#FFE600' },
-  toggleBtnText: { color: '#000', fontWeight: '800', fontSize: 11 },
+  toggleBtn: { backgroundColor: '#E2E8F0', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8 },
+  toggleBtnActive: { backgroundColor: '#F5E24B' },
+  toggleBtnText: { color: '#14171F', fontWeight: '800', fontSize: 11 },
 
   trimButtonsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
   trimNudgeBtn: {
     flex: 1,
-    backgroundColor: '#0D0F15',
+    backgroundColor: '#F8FAFC',
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 10,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#232938',
+    borderColor: '#E2E8F0',
   },
-  trimNudgeBtnText: { color: '#FFE600', fontSize: 11, fontWeight: '700' },
+  trimNudgeBtnText: { color: '#14171F', fontSize: 11, fontWeight: '700' },
 
   /* Modal Styles */
-  modalContainer: { flex: 1, backgroundColor: '#0D0F15', padding: 20 },
+  modalContainer: { flex: 1, backgroundColor: '#F8F9FB', padding: 20 },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1469,10 +1527,10 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 15,
     borderBottomWidth: 1,
-    borderBottomColor: '#1F2937',
+    borderBottomColor: '#E2E8F0',
   },
-  modalHeaderTitle: { color: '#FFF', fontSize: 17, fontWeight: '800' },
-  modalCloseText: { color: '#FFE600', fontWeight: '800', fontSize: 14 },
+  modalHeaderTitle: { color: '#14171F', fontSize: 17, fontWeight: '800' },
+  modalCloseText: { color: '#D97706', fontWeight: '800', fontSize: 14 },
   wordsList: { flex: 1, marginTop: 10 },
   wordItemRow: {
     flexDirection: 'row',
@@ -1480,30 +1538,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#141822',
+    borderBottomColor: '#E2E8F0',
   },
   wordInfo: { flex: 1 },
-  wordText: { color: '#FFF', fontSize: 14, fontWeight: '700' },
+  wordText: { color: '#14171F', fontSize: 14, fontWeight: '700' },
   wordTime: { color: '#64748B', fontSize: 11, marginTop: 2 },
   wordActions: { flexDirection: 'row', gap: 8 },
-  editWordBtn: { backgroundColor: '#1E293B', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
-  editWordBtnText: { color: '#38BDF8', fontSize: 11, fontWeight: '700' },
-  deleteWordBtn: { backgroundColor: '#2D1515', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
-  deleteWordBtnText: { color: '#EF4444', fontSize: 11, fontWeight: '700' },
+  editWordBtn: { backgroundColor: '#FFFDF0', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#E5CE20' },
+  editWordBtnText: { color: '#14171F', fontSize: 11, fontWeight: '700' },
+  deleteWordBtn: { backgroundColor: '#FEF2F2', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#FECACA' },
+  deleteWordBtnText: { color: '#DC2626', fontSize: 11, fontWeight: '700' },
 
   wordEditPopup: {
-    backgroundColor: '#1A202C',
+    backgroundColor: '#FFFFFF',
     padding: 16,
     borderRadius: 12,
     marginTop: 10,
     borderWidth: 1,
-    borderColor: '#374151',
+    borderColor: '#E2E8F0',
   },
   popupActionRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
   popupCancelBtn: { paddingVertical: 6, paddingHorizontal: 12 },
-  popupCancelText: { color: '#94A3B8', fontWeight: '700' },
-  popupSaveBtn: { backgroundColor: '#FFE600', paddingVertical: 6, paddingHorizontal: 14, borderRadius: 6 },
-  popupSaveText: { color: '#000', fontWeight: '800' },
+  popupCancelText: { color: '#64748B', fontWeight: '700' },
+  popupSaveBtn: { backgroundColor: '#F5E24B', paddingVertical: 6, paddingHorizontal: 14, borderRadius: 8 },
+  popupSaveText: { color: '#14171F', fontWeight: '800' },
 
   /* Export Progress Modal */
   exportModalBg: {

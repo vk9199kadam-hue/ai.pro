@@ -77,6 +77,7 @@ class VideoRendererModule(private val reactContext: ReactApplicationContext) :
             val captionStyle = manifest.optString("caption_style", "hype_yellow")
             val captionsEnabled = manifest.optBoolean("captions_enabled", true)
             val hookEnabled = manifest.optBoolean("hook_enabled", true)
+            val hookDuration = manifest.optDouble("hook_duration", 3.5)
             val hookText = stripEmojis(manifest.optString("hook_text", ""))
             val watermarkEnabled = manifest.optBoolean("watermark_enabled", true)
             val watermarkRaw = manifest.optString("watermark_text", "").ifBlank {
@@ -145,6 +146,7 @@ class VideoRendererModule(private val reactContext: ReactApplicationContext) :
                 captionsEnabled = captionsEnabled,
                 words = wordsList,
                 hookEnabled = hookEnabled,
+                hookDuration = hookDuration,
                 hookText = hookText,
                 watermarkEnabled = watermarkEnabled,
                 watermarkText = watermarkText,
@@ -494,6 +496,7 @@ class VideoRendererModule(private val reactContext: ReactApplicationContext) :
         private val captionsEnabled: Boolean,
         private val words: List<WordItem>,
         private val hookEnabled: Boolean,
+        private val hookDuration: Double,
         private val hookText: String,
         private val watermarkEnabled: Boolean,
         private val watermarkText: String,
@@ -572,8 +575,8 @@ class VideoRendererModule(private val reactContext: ReactApplicationContext) :
                 drawBackdropBars(canvas)
             }
 
-            // 2. Draw Opening Hook Headline (0.0s - 3.5s)
-            if (hookEnabled && hookText.isNotEmpty() && timeSec <= 3.5) {
+            // 2. Draw Opening Hook Headline (configurable duration or full video when < 0)
+            if (hookEnabled && hookText.isNotEmpty() && (hookDuration < 0 || timeSec <= hookDuration)) {
                 drawHookBanner(canvas)
             }
 
