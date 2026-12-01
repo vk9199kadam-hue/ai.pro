@@ -83,6 +83,7 @@ export default function App() {
       {currentScreen === 'CAROUSEL' && (
         <CarouselScreen
           clips={clips}
+          sourceUrl={videoUrl}
           onSelectClip={handleSelectClip}
           onBack={() => setCurrentScreen('HOME')}
         />

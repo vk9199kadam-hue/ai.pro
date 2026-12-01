@@ -9,7 +9,10 @@ import com.facebook.react.uimanager.ViewManager
 
 class VideoRendererPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
-        return listOf(VideoRendererModule(reactContext))
+        return listOf(
+            VideoRendererModule(reactContext),
+            YoutubeDownloaderModule(reactContext)
+        )
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<View, ReactShadowNode<*>>> {

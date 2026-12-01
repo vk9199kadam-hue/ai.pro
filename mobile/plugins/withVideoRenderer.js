@@ -7,10 +7,12 @@ const ADMOB_APP_ID = 'ca-app-pub-7031012358166957~5588435145';
  * and Google AdMob App ID automatically during `expo prebuild` / `eas build`.
  */
 module.exports = function withVideoRenderer(config) {
-  // 0. Inject Google AdMob App ID into AndroidManifest.xml
+  // 0. Inject Google AdMob App ID & extractNativeLibs=true (for youtubedl-android)
   config = withAndroidManifest(config, (mod) => {
     const mainApp = mod.modResults.manifest.application?.[0];
     if (mainApp) {
+      mainApp.$ = mainApp.$ || {};
+      mainApp.$['android:extractNativeLibs'] = 'true';
       mainApp['meta-data'] = mainApp['meta-data'] || [];
       const existing = mainApp['meta-data'].find(
         (m) => m.$?.['android:name'] === 'com.google.android.gms.ads.APPLICATION_ID'
@@ -38,6 +40,9 @@ module.exports = function withVideoRenderer(config) {
     implementation "androidx.media3:media3-effect:1.3.1"
     implementation "androidx.media3:media3-common:1.3.1"
     implementation "androidx.media3:media3-exoplayer:1.3.1"
+    // On-device yt-dlp + FFmpeg (sideloaded APK extraction on user's own IP)
+    implementation "io.github.junkfood02.youtubedl-android:library:0.18.1"
+    implementation "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1"
 `;
       contents = contents.replace(
         /dependencies\s*\{/,

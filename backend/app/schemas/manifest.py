@@ -1,10 +1,17 @@
 from pydantic import BaseModel, Field
 from typing import List, Optional
 
+class TranscriptSegment(BaseModel):
+    text: str
+    start: float
+    duration: float = 3.0
+
 class AnalyzeRequest(BaseModel):
     source_type: str = Field(default="YOUTUBE_URL", description="'YOUTUBE_URL'")
     url: str = Field(..., description="YouTube video URL")
     num_clips: int = Field(default=3, ge=1, le=5, description="Number of viral clips to detect (max 5)")
+    transcript_segments: Optional[List[TranscriptSegment]] = None
+    skip_server_extraction: bool = False
 
 class WordTimestamp(BaseModel):
     word: str

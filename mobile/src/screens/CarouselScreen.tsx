@@ -15,16 +15,26 @@ import {
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { ViralClip } from '../types';
 import { resolveMediaUrl, checkClipStatus } from '../services/api';
+import { isOnDeviceYoutubeAvailable, ensureClipDownloadedOnDevice } from '../services/youtubeDownloader';
 
 interface CarouselScreenProps {
   clips: ViralClip[];
+  sourceUrl?: string;
   onSelectClip: (clip: ViralClip) => void;
   onBack: () => void;
 }
 
-const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onStop: () => void }> = ({
+const ClipVideoPlayerItem: React.FC<{
+  videoUrl: string;
+  clipFileId?: string;
+  clip?: ViralClip;
+  sourceUrl?: string;
+  onStop: () => void;
+}> = ({
   videoUrl,
   clipFileId,
+  clip,
+  sourceUrl,
   onStop,
 }) => {
   const [isBuffering, setIsBuffering] = useState(true);
@@ -46,6 +56,23 @@ const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onS
     let readyResolved = false;
 
     const verifyAndPlay = async () => {
+      if (isOnDeviceYoutubeAvailable() && sourceUrl && clip) {
+        const localUri = await ensureClipDownloadedOnDevice(sourceUrl, clip);
+        if (!isMounted) return;
+        if (localUri) {
+          readyResolved = true;
+          setLoadFailed(false);
+          setIsBuffering(false);
+          try {
+            player.replace({ uri: localUri });
+            player.play();
+          } catch (e) {
+            console.log('[ClipVideoPlayer] Play error:', e);
+          }
+          return;
+        }
+      }
+
       const targetId = clipFileId || videoUrl;
       const status = await checkClipStatus(targetId);
       if (!isMounted) return;
@@ -119,7 +146,7 @@ const ClipVideoPlayerItem: React.FC<{ videoUrl: string; clipFileId?: string; onS
   );
 };
 
-export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, onSelectClip, onBack }) => {
+export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, sourceUrl, onSelectClip, onBack }) => {
   const [activePlayingClip, setActivePlayingClip] = useState<number | null>(null);
   const [expandedTranscript, setExpandedTranscript] = useState<{ [key: number]: boolean }>({});
   const [showPrepPopup, setShowPrepPopup] = useState<boolean>(true);
@@ -131,6 +158,15 @@ export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, onSelectC
     if (!firstClip) {
       setShowPrepPopup(false);
       return;
+    }
+
+    if (isOnDeviceYoutubeAvailable() && sourceUrl) {
+      ensureClipDownloadedOnDevice(sourceUrl, firstClip).finally(() => {
+        if (isMounted) setShowPrepPopup(false);
+      });
+      return () => {
+        isMounted = false;
+      };
     }
 
     const targetId = firstClip.clip_id || firstClip.preview_url || '';
@@ -257,6 +293,8 @@ export const CarouselScreen: React.FC<CarouselScreenProps> = ({ clips, onSelectC
                 <ClipVideoPlayerItem
                   videoUrl={streamUrl}
                   clipFileId={item.clip_id || item.preview_url}
+                  clip={item}
+                  sourceUrl={sourceUrl}
                   onStop={() => setActivePlayingClip(null)}
                 />
               ) : (

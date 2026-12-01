@@ -56,11 +56,17 @@ def analyze_video(request: AnalyzeRequest, background_tasks: BackgroundTasks):
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL provided")
 
-    # Pre-resolve YouTube direct stream URLs in parallel while transcript + Gemini run
-    stream_future = CLIP_EXECUTOR.submit(resolve_youtube_streams, clean_url)
+    # Only pre-resolve YouTube streams on server when not handled on-device
+    stream_future = None if request.skip_server_extraction else CLIP_EXECUTOR.submit(resolve_youtube_streams, clean_url)
 
-    # 1. Fetch transcript (takes ~1s)
-    raw_transcript = get_transcript(video_id)
+    # 1. Use client-extracted transcript when provided (bypasses datacenter IP blocks), else fetch on server
+    if request.transcript_segments and len(request.transcript_segments) > 0:
+        raw_transcript = [
+            {"text": seg.text, "start": seg.start, "duration": seg.duration}
+            for seg in request.transcript_segments
+        ]
+    else:
+        raw_transcript = get_transcript(video_id)
     if not raw_transcript:
         # Fallback transcript for videos without captions so testing is never blocked
         raw_transcript = [
@@ -81,9 +87,12 @@ def analyze_video(request: AnalyzeRequest, background_tasks: BackgroundTasks):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"AI analysis failed: {str(e)}")
 
-    try:
-        pre_resolved_streams = stream_future.result(timeout=15)
-    except Exception:
+    if stream_future is not None:
+        try:
+            pre_resolved_streams = stream_future.result(timeout=15)
+        except Exception:
+            pre_resolved_streams = None
+    else:
         pre_resolved_streams = None
 
     source_id = str(uuid.uuid4())
@@ -119,15 +128,16 @@ def analyze_video(request: AnalyzeRequest, background_tasks: BackgroundTasks):
         clip_file_id = f"{video_id}_{clip_num}"
         preview_relative_path = f"/media/clips/{clip_file_id}.mp4"
 
-        # Queue fast parallel extraction using pre-resolved stream URLs + FFmpeg fast-seek
-        CLIP_EXECUTOR.submit(
-            extract_clip_section,
-            clean_url,
-            start_s,
-            end_s,
-            clip_file_id,
-            pre_resolved_streams,
-        )
+        # Queue server-side extraction only if client isn't handling it on-device
+        if not request.skip_server_extraction:
+            CLIP_EXECUTOR.submit(
+                extract_clip_section,
+                clean_url,
+                start_s,
+                end_s,
+                clip_file_id,
+                pre_resolved_streams,
+            )
 
         clip_obj = ViralClip(
             clip_id=clip_file_id,

@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, ScrollView } from 'react-native';
 import { analyzeYouTubeLink, getUserCredits, claimAdRewardCredit } from '../services/api';
+import {
+  isOnDeviceYoutubeAvailable,
+  extractTranscriptOnDevice,
+  ensureClipDownloadedOnDevice,
+} from '../services/youtubeDownloader';
 import { ViralClip } from '../types';
 import { AdBanner } from '../components/AdBanner';
 import { showRewardedVideoAd } from '../services/admob';
@@ -39,8 +44,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
 
     setLoading(true);
     try {
-      const data = await analyzeYouTubeLink(cleanUrl, numClips);
+      const onDevice = isOnDeviceYoutubeAvailable();
+      const transcriptSegments = onDevice ? await extractTranscriptOnDevice(cleanUrl) : [];
+      const data = await analyzeYouTubeLink(cleanUrl, numClips, {
+        transcriptSegments,
+        skipServerExtraction: onDevice,
+      });
       if (data.clips && data.clips.length > 0) {
+        if (onDevice) {
+          // Pre-fetch clips directly on the phone using user's own IP (clip 1 first, rest in background)
+          data.clips.forEach((clip) => {
+            ensureClipDownloadedOnDevice(cleanUrl, clip).catch(() => {});
+          });
+        }
         onClipsFound(data.clips, cleanUrl);
       } else {
         Alert.alert('No Viral Moments Found', 'Try another video with clear spoken audio.');

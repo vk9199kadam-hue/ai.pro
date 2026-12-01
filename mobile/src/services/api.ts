@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { AnalyzeResponse, RenderManifest } from '../types';
+import { getCachedLocalClipUri, TranscriptSegment } from './youtubeDownloader';
 
 // Production Oracle Cloud Backend (24/7, works from Wi-Fi and mobile 5G data)
 export const LOCAL_SERVER_IP = '130.210.123.13';
@@ -8,9 +9,17 @@ export const LOCAL_BASE_URL = `http://${LOCAL_SERVER_IP}`;
 // Active public tunnel (leave empty on local Wi-Fi dev so dead tunnels never cause fake 502s)
 export const PUBLIC_TUNNEL_URL = '';
 
-// Resolve streaming media URL: Use direct local Wi-Fi connection with full MP4 byte-range support
+// Resolve streaming media URL: prefer local on-device file:// URI if downloaded, else Oracle Cloud HTTP
 export const resolveMediaUrl = (path?: string | null): string => {
   if (!path) return '';
+  if (path.startsWith('file://') || path.startsWith('content://')) {
+    return path;
+  }
+  const clipIdMatch = path.match(/\/media\/clips\/([^/.]+)\.mp4/);
+  if (clipIdMatch?.[1]) {
+    const cachedLocal = getCachedLocalClipUri(clipIdMatch[1]);
+    if (cachedLocal) return cachedLocal;
+  }
   // Extract relative clip path regardless of any previous domain
   const cleanPath = path.includes('/media/clips/')
     ? path.substring(path.indexOf('/media/clips/'))
@@ -41,11 +50,17 @@ apiClient.interceptors.response.use(
   }
 );
 
-export const analyzeYouTubeLink = async (url: string, numClips: number = 3): Promise<AnalyzeResponse> => {
+export const analyzeYouTubeLink = async (
+  url: string,
+  numClips: number = 3,
+  options?: { transcriptSegments?: TranscriptSegment[]; skipServerExtraction?: boolean }
+): Promise<AnalyzeResponse> => {
   const response = await apiClient.post<AnalyzeResponse>('/analyze', {
     source_type: 'YOUTUBE_URL',
     url,
     num_clips: numClips,
+    ...(options?.transcriptSegments?.length ? { transcript_segments: options.transcriptSegments } : {}),
+    ...(options?.skipServerExtraction ? { skip_server_extraction: true } : {}),
   });
   return response.data;
 };
