@@ -1,6 +1,21 @@
+import os
+import random
 import re
 from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api.proxies import GenericProxyConfig
 from typing import List, Dict, Any, Optional
+
+
+def _build_transcript_api() -> YouTubeTranscriptApi:
+    """Creates a YouTubeTranscriptApi client, using YTDLP_PROXIES/YTDLP_PROXY if configured."""
+    raw = os.getenv("YTDLP_PROXIES") or os.getenv("YTDLP_PROXY") or ""
+    proxies = [p.strip() for p in raw.split(",") if p.strip()]
+    if proxies:
+        proxy = random.choice(proxies)
+        return YouTubeTranscriptApi(
+            proxy_config=GenericProxyConfig(http_url=proxy, https_url=proxy)
+        )
+    return YouTubeTranscriptApi()
 
 def extract_video_id(url: str) -> str:
     """Extract YouTube Video ID from various URL formats."""
@@ -18,13 +33,13 @@ def extract_video_id(url: str) -> str:
 def get_transcript(video_id: str) -> Optional[List[Dict[str, Any]]]:
     """Fetch timestamped transcript from YouTube."""
     try:
-        api = YouTubeTranscriptApi()
+        api = _build_transcript_api()
         transcript = api.fetch(video_id, languages=['en', 'en-US', 'hi', 'hi-Latn'])
         data = transcript.to_raw_data() if hasattr(transcript, 'to_raw_data') else list(transcript)
         return data
     except Exception:
         try:
-            api = YouTubeTranscriptApi()
+            api = _build_transcript_api()
             transcript_list = api.list(video_id)
             transcript = next(iter(transcript_list))
             data = transcript.fetch()

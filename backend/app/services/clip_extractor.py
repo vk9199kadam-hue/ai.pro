@@ -51,10 +51,36 @@ def _get_random_proxy() -> Optional[str]:
     return random.choice(proxies) if proxies else None
 
 
+def _get_cookies_file() -> Optional[str]:
+    """Returns optional Netscape cookies.txt path from YTDLP_COOKIES_FILE or repo/backend cookies.txt."""
+    env_path = (os.getenv("YTDLP_COOKIES_FILE") or "").strip()
+    candidates = [env_path] if env_path else []
+    backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    repo_dir = os.path.dirname(backend_dir)
+    candidates.extend([
+        os.path.join(backend_dir, "cookies.txt"),
+        os.path.join(repo_dir, "cookies.txt"),
+    ])
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def _append_ytdlp_auth(cmd: List[str]) -> None:
+    """Appends rotating proxy and/or cookies.txt flags to a yt-dlp command when configured."""
+    proxy = _get_random_proxy()
+    if proxy:
+        cmd.extend(["--proxy", proxy])
+    cookies_file = _get_cookies_file()
+    if cookies_file:
+        cmd.extend(["--cookies", cookies_file])
+
+
 def resolve_youtube_streams(video_url: str) -> Optional[Tuple[str, Optional[str]]]:
     """
     Resolves direct 720p-max YouTube stream URL(s) ONCE per analyze request.
-    Uses optional rotating proxy (YTDLP_PROXIES) if configured.
+    Uses optional rotating proxy (YTDLP_PROXIES) and/or cookies.txt if configured.
     Returns (video_url, audio_url_or_None).
     """
     ytdlp_bin = _get_bin("yt-dlp")
@@ -67,9 +93,7 @@ def resolve_youtube_streams(video_url: str) -> Optional[Tuple[str, Optional[str]
         "--extractor-args", "youtube:player_client=android,web",
         "-f", "best[height<=720][ext=mp4]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]",
     ]
-    proxy = _get_random_proxy()
-    if proxy:
-        cmd.extend(["--proxy", proxy])
+    _append_ytdlp_auth(cmd)
     cmd.append(video_url)
     try:
         res = subprocess.run(
@@ -167,9 +191,7 @@ def extract_clip_section(
         "-f", "best[height<=720][ext=mp4]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]",
         "-o", temp_output_path,
     ]
-    fallback_proxy = _get_random_proxy()
-    if fallback_proxy:
-        fallback_cmd.extend(["--proxy", fallback_proxy])
+    _append_ytdlp_auth(fallback_cmd)
     fallback_cmd.append(video_source)
     for attempt in range(2):
         try:
