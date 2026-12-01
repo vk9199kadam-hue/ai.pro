@@ -1,8 +1,9 @@
 import os
+import random
 import subprocess
 import logging
 import concurrent.futures
-from typing import Optional, Tuple
+from typing import Optional, Tuple, List
 
 logger = logging.getLogger("clip_extractor")
 
@@ -43,9 +44,17 @@ def _build_env() -> dict:
     return env
 
 
+def _get_random_proxy() -> Optional[str]:
+    """Reads optional YTDLP_PROXIES (comma-separated) or YTDLP_PROXY from env for IP rotation."""
+    raw = os.getenv("YTDLP_PROXIES") or os.getenv("YTDLP_PROXY") or ""
+    proxies: List[str] = [p.strip() for p in raw.split(",") if p.strip()]
+    return random.choice(proxies) if proxies else None
+
+
 def resolve_youtube_streams(video_url: str) -> Optional[Tuple[str, Optional[str]]]:
     """
     Resolves direct 720p-max YouTube stream URL(s) ONCE per analyze request.
+    Uses optional rotating proxy (YTDLP_PROXIES) if configured.
     Returns (video_url, audio_url_or_None).
     """
     ytdlp_bin = _get_bin("yt-dlp")
@@ -57,8 +66,11 @@ def resolve_youtube_streams(video_url: str) -> Optional[Tuple[str, Optional[str]
         "-g",
         "--extractor-args", "youtube:player_client=android,web",
         "-f", "best[height<=720][ext=mp4]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]",
-        video_url,
     ]
+    proxy = _get_random_proxy()
+    if proxy:
+        cmd.extend(["--proxy", proxy])
+    cmd.append(video_url)
     try:
         res = subprocess.run(
             cmd,
@@ -154,8 +166,11 @@ def extract_clip_section(
         "--download-sections", section_arg,
         "-f", "best[height<=720][ext=mp4]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]",
         "-o", temp_output_path,
-        video_source,
     ]
+    fallback_proxy = _get_random_proxy()
+    if fallback_proxy:
+        fallback_cmd.extend(["--proxy", fallback_proxy])
+    fallback_cmd.append(video_source)
     for attempt in range(2):
         try:
             print(f"[clip_extractor] Downloading section {section_arg} for clip {clip_id} (attempt {attempt + 1})...")

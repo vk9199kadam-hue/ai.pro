@@ -1,8 +1,8 @@
 import axios from 'axios';
 import { AnalyzeResponse, RenderManifest } from '../types';
 
-// Direct local Wi-Fi server (same subnet as Metro, 100% reliable, zero tunnel drops)
-export const LOCAL_SERVER_IP = '10.125.178.89:8000';
+// Production Oracle Cloud Backend (24/7, works from Wi-Fi and mobile 5G data)
+export const LOCAL_SERVER_IP = '130.210.123.13';
 export const LOCAL_BASE_URL = `http://${LOCAL_SERVER_IP}`;
 
 // Active public tunnel (leave empty on local Wi-Fi dev so dead tunnels never cause fake 502s)
