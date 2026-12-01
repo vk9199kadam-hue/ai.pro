@@ -1,12 +1,31 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { ADMOB_CONFIG } from '../services/admob';
+import { ADMOB_CONFIG, isAdMobNativeAvailable } from '../services/admob';
 
 interface AdBannerProps {
   placement?: 'bottom_dock' | 'inline';
 }
 
 export const AdBanner: React.FC<AdBannerProps> = ({ placement = 'inline' }) => {
+  const [adFailed, setAdFailed] = useState(false);
+
+  if (isAdMobNativeAvailable() && !adFailed) {
+    try {
+      const { BannerAd, BannerAdSize } = require('react-native-google-mobile-ads');
+      return (
+        <View style={[styles.nativeBannerWrap, placement === 'bottom_dock' && styles.bottomDock]}>
+          <BannerAd
+            unitId={ADMOB_CONFIG.BANNER_ID}
+            size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+            onAdFailedToLoad={() => setAdFailed(true)}
+          />
+        </View>
+      );
+    } catch {
+      // Fallback to placeholder below
+    }
+  }
+
   return (
     <View style={[styles.container, placement === 'bottom_dock' && styles.bottomDock]}>
       <View style={styles.adPill}>
@@ -19,6 +38,11 @@ export const AdBanner: React.FC<AdBannerProps> = ({ placement = 'inline' }) => {
 };
 
 const styles = StyleSheet.create({
+  nativeBannerWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 8,
+  },
   container: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -61,7 +85,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   adUnit: {
-    color: '#64748B',
+    color: '#8D95A5',
     fontSize: 10,
   },
 });
