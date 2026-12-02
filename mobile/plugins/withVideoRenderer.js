@@ -27,12 +27,13 @@ function copyDirRecursive(src, dest) {
  * and Google AdMob App ID automatically during `expo prebuild` / `eas build`.
  */
 module.exports = function withVideoRenderer(config) {
-  // 0. Inject Google AdMob App ID & extractNativeLibs=true (for youtubedl-android)
+  // 0. Inject Google AdMob App ID (and ensure extractNativeLibs is not hardcoded in manifest)
   config = withAndroidManifest(config, (mod) => {
     const mainApp = mod.modResults.manifest.application?.[0];
     if (mainApp) {
-      mainApp.$ = mainApp.$ || {};
-      mainApp.$['android:extractNativeLibs'] = 'true';
+      if (mainApp.$ && mainApp.$['android:extractNativeLibs']) {
+        delete mainApp.$['android:extractNativeLibs'];
+      }
       mainApp['meta-data'] = mainApp['meta-data'] || [];
       const existing = mainApp['meta-data'].find(
         (m) => m.$?.['android:name'] === 'com.google.android.gms.ads.APPLICATION_ID'
@@ -50,9 +51,15 @@ module.exports = function withVideoRenderer(config) {
     }
     return mod;
   });
-  // 1. Add AndroidX Media3 dependencies to android/app/build.gradle
+  // 1. Add AndroidX Media3 + youtubedl-android dependencies & jniLibs legacy packaging
   config = withAppBuildGradle(config, (mod) => {
     let contents = mod.modResults.contents;
+    if (!contents.includes('useLegacyPackaging')) {
+      contents = contents.replace(
+        /android\s*\{/,
+        `android {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }`
+      );
+    }
     if (!contents.includes('androidx.media3:media3-transformer')) {
       const media3Deps = `
     // AndroidX Media3 Hardware-Accelerated Video Pipeline (aligned with expo-video 1.9.1)
@@ -68,8 +75,8 @@ module.exports = function withVideoRenderer(config) {
         /dependencies\s*\{/,
         `dependencies {${media3Deps}`
       );
-      mod.modResults.contents = contents;
     }
+    mod.modResults.contents = contents;
     return mod;
   });
 
