@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { ADMOB_CONFIG, isAdMobNativeAvailable } from '../services/admob';
+import { ADMOB_CONFIG, isAdMobNativeAvailable, ensureAdsInitialized } from '../services/admob';
 
 interface AdBannerProps {
   placement?: 'bottom_dock' | 'inline';
@@ -8,8 +8,25 @@ interface AdBannerProps {
 
 export const AdBanner: React.FC<AdBannerProps> = ({ placement = 'inline' }) => {
   const [adFailed, setAdFailed] = useState(false);
+  const [sdkReady, setSdkReady] = useState(false);
 
-  if (isAdMobNativeAvailable() && !adFailed) {
+  useEffect(() => {
+    let mounted = true;
+    if (isAdMobNativeAvailable()) {
+      ensureAdsInitialized()
+        .then((sdk) => {
+          if (mounted && sdk) setSdkReady(true);
+        })
+        .catch(() => {
+          if (mounted) setAdFailed(true);
+        });
+    }
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  if (sdkReady && isAdMobNativeAvailable() && !adFailed) {
     try {
       const { BannerAd, BannerAdSize } = require('react-native-google-mobile-ads');
       return (

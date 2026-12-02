@@ -25,7 +25,7 @@ function getMobileAdsSdk(): any | null {
   }
 }
 
-async function ensureAdsInitialized(): Promise<any | null> {
+export async function ensureAdsInitialized(): Promise<any | null> {
   const sdk = getMobileAdsSdk();
   if (!sdk) return null;
   if (!adsInitialized) {

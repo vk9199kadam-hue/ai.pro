@@ -4,6 +4,7 @@ const {
   withAppBuildGradle,
   withMainApplication,
   withAndroidManifest,
+  withGradleProperties,
   withDangerousMod,
 } = require('@expo/config-plugins');
 
@@ -51,6 +52,22 @@ module.exports = function withVideoRenderer(config) {
     }
     return mod;
   });
+  // 0b. Ensure legacy jniLibs packaging (for youtubedl-android) and disable R8 stripping of native reflection
+  config = withGradleProperties(config, (mod) => {
+    const props = mod.modResults;
+    const setProp = (key, value) => {
+      const existing = props.find((p) => p.type === 'property' && p.key === key);
+      if (existing) {
+        existing.value = value;
+      } else {
+        props.push({ type: 'property', key, value });
+      }
+    };
+    setProp('expo.useLegacyPackaging', 'true');
+    setProp('android.enableMinifyInReleaseBuilds', 'false');
+    return mod;
+  });
+
   // 1. Add AndroidX Media3 + youtubedl-android dependencies & jniLibs legacy packaging
   config = withAppBuildGradle(config, (mod) => {
     let contents = mod.modResults.contents;
