@@ -1,4 +1,4 @@
-import { NativeModules, Platform } from 'react-native';
+import { NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 import Constants from 'expo-constants';
 
 /**
@@ -15,16 +15,13 @@ let adsInitialized = false;
 
 export function isAdMobNativeAvailable(): boolean {
   if (Platform.OS !== 'android') return false;
-  // In Expo Go (storeClient), native AdMob module is not present
-  if (Constants.executionEnvironment === 'storeClient') return false;
-  if (NativeModules.RNGoogleMobileAdsModule) return true;
-  // Support RN New Architecture (TurboModules) where NativeModules proxy may be lazy
-  try {
-    require('react-native-google-mobile-ads');
-    return true;
-  } catch {
+  if (Constants.appOwnership === 'expo' || Constants.executionEnvironment === 'storeClient') {
     return false;
   }
+  return !!(
+    NativeModules.RNGoogleMobileAdsModule ||
+    TurboModuleRegistry.get('RNGoogleMobileAdsModule')
+  );
 }
 
 function getMobileAdsSdk(): any | null {
