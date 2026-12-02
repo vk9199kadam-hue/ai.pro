@@ -8,7 +8,7 @@ const {
   withDangerousMod,
 } = require('@expo/config-plugins');
 
-const STARTIO_APP_ID = '211333652';
+// Unity Ads Game ID: 800484506 (placements: BP_Rewarded_Android, BP_Interstitial_Android, BP_Banner_Android)
 
 function copyDirRecursive(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
@@ -37,20 +37,9 @@ module.exports = function withVideoRenderer(config) {
       if (mainApp.$['android:extractNativeLibs']) {
         delete mainApp.$['android:extractNativeLibs'];
       }
-      mainApp['meta-data'] = mainApp['meta-data'] || [];
-      const existing = mainApp['meta-data'].find(
-        (m) => m.$?.['android:name'] === 'com.startapp.sdk.APPLICATION_ID'
+      mainApp['meta-data'] = (mainApp['meta-data'] || []).filter(
+        (m) => m.$?.['android:name'] !== 'com.startapp.sdk.APPLICATION_ID'
       );
-      if (existing) {
-        existing.$['android:value'] = STARTIO_APP_ID;
-      } else {
-        mainApp['meta-data'].push({
-          $: {
-            'android:name': 'com.startapp.sdk.APPLICATION_ID',
-            'android:value': STARTIO_APP_ID,
-          },
-        });
-      }
     }
     return mod;
   });
@@ -89,8 +78,8 @@ module.exports = function withVideoRenderer(config) {
     // On-device yt-dlp + FFmpeg (sideloaded APK extraction on user's own IP)
     implementation "io.github.junkfood02.youtubedl-android:library:0.18.1"
     implementation "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1"
-    // Start.io (StartApp) Ads SDK (works on website-distributed APKs)
-    implementation "com.startapp:inapp-sdk:5.5.2"
+    // Unity Ads SDK (Rewarded Video, Interstitial, Banner)
+    implementation "com.unity3d.ads:unity-ads:4.21.0"
 `;
       contents = contents.replace(
         /dependencies\s*\{/,

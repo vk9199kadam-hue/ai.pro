@@ -1,20 +1,20 @@
 import React from 'react';
 import { View, Text, StyleSheet, requireNativeComponent } from 'react-native';
-import { STARTIO_CONFIG, isStartIoNativeAvailable } from '../services/admob';
+import { UNITY_ADS_CONFIG, isUnityAdsNativeAvailable } from '../services/admob';
 
 interface AdBannerProps {
   placement?: 'bottom_dock' | 'inline';
 }
 
-const NativeStartIoBanner = isStartIoNativeAvailable()
-  ? requireNativeComponent<any>('StartIoBannerView')
+const NativeUnityBanner = isUnityAdsNativeAvailable()
+  ? requireNativeComponent<any>('UnityBannerView')
   : null;
 
 export const AdBanner: React.FC<AdBannerProps> = ({ placement = 'inline' }) => {
-  if (NativeStartIoBanner) {
+  if (NativeUnityBanner) {
     return (
       <View style={[styles.nativeBannerWrap, placement === 'bottom_dock' && styles.bottomDock]}>
-        <NativeStartIoBanner style={styles.nativeBanner} />
+        <NativeUnityBanner style={styles.nativeBanner} />
       </View>
     );
   }
@@ -23,9 +23,11 @@ export const AdBanner: React.FC<AdBannerProps> = ({ placement = 'inline' }) => {
     <View style={[styles.container, placement === 'bottom_dock' && styles.bottomDock]}>
       <View style={styles.adPill}>
         <Text style={styles.adTag}>AD</Text>
-        <Text style={styles.adTitle}>Start.io Banner Ad</Text>
+        <Text style={styles.adTitle}>Unity Ads Banner</Text>
       </View>
-      <Text style={styles.adUnit}>App ID: {STARTIO_CONFIG.APP_ID}</Text>
+      <Text style={styles.adUnit}>
+        Game ID: {UNITY_ADS_CONFIG.GAME_ID} • {UNITY_ADS_CONFIG.BANNER_ID}
+      </Text>
     </View>
   );
 };

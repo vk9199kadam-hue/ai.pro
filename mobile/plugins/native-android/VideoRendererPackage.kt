@@ -12,12 +12,12 @@ class VideoRendererPackage : ReactPackage {
         return listOf(
             VideoRendererModule(reactContext),
             YoutubeDownloaderModule(reactContext),
-            StartIoAdsModule(reactContext)
+            UnityAdsModule(reactContext)
         )
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
-        return listOf(StartIoBannerViewManager())
+        return listOf(UnityBannerViewManager())
     }
 }
 

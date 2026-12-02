@@ -1,28 +1,30 @@
 import { NativeModules, Platform } from 'react-native';
 
 /**
- * Start.io (StartApp) Monetization Configuration (ClipSnap AI)
- * Works directly on website-distributed APKs without requiring Play Store.
+ * Unity Ads Monetization Configuration (ClipSnap AI)
  */
-export const STARTIO_CONFIG = {
-  APP_ID: '211333652',
+export const UNITY_ADS_CONFIG = {
+  GAME_ID: '800484506',
+  REWARDED_ID: 'BP_Rewarded_Android',
+  INTERSTITIAL_ID: 'BP_Interstitial_Android',
+  BANNER_ID: 'BP_Banner_Android',
 };
 
-const { StartIoAdsModule } = NativeModules;
+const { UnityAdsModule } = NativeModules;
 
-export function isStartIoNativeAvailable(): boolean {
-  return Platform.OS === 'android' && !!StartIoAdsModule;
+export function isUnityAdsNativeAvailable(): boolean {
+  return Platform.OS === 'android' && !!UnityAdsModule;
 }
 
 /**
- * Shows a real Start.io Interstitial Ad in APK builds (with safe fallback in Expo Go).
+ * Shows a real Unity Ads Interstitial Ad in APK builds (with safe fallback in Expo Go).
  */
 export async function showInterstitialAd(): Promise<boolean> {
-  if (!isStartIoNativeAvailable()) {
+  if (!isUnityAdsNativeAvailable()) {
     return new Promise((resolve) => setTimeout(() => resolve(true), 1200));
   }
   try {
-    await StartIoAdsModule.showInterstitial();
+    await UnityAdsModule.showInterstitial();
     return true;
   } catch {
     return true;
@@ -30,12 +32,12 @@ export async function showInterstitialAd(): Promise<boolean> {
 }
 
 /**
- * Shows a real Start.io Rewarded Video Ad in APK builds (+2 credits on completion).
+ * Shows a real Unity Ads Rewarded Video Ad in APK builds (+2 credits on full completion).
  */
 export async function showRewardedVideoAd(): Promise<boolean> {
-  if (!isStartIoNativeAvailable()) {
+  if (!isUnityAdsNativeAvailable()) {
     return new Promise((resolve) => setTimeout(() => resolve(true), 1500));
   }
-  await StartIoAdsModule.showRewardedVideo();
+  await UnityAdsModule.showRewardedVideo();
   return true;
 }
