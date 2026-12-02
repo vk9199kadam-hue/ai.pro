@@ -31,7 +31,7 @@ class UnityAdsModule(private val reactContext: ReactApplicationContext) :
 
         fun ensureInitialized(reactContext: ReactApplicationContext, onReady: (Boolean) -> Unit) {
             mainHandler.post {
-                if (UnityAds.isInitialized()) {
+                if (UnityAds.isInitialized) {
                     onReady(true)
                     return@post
                 }
@@ -200,3 +200,4 @@ class UnityAdsModule(private val reactContext: ReactApplicationContext) :
         }
     }
 }
+

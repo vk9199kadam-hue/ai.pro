@@ -47,6 +47,8 @@ class UnityBannerViewManager : SimpleViewManager<FrameLayout>() {
                     container.requestLayout()
                 }
 
+                override fun onBannerShown(view: BannerView) {}
+
                 override fun onBannerFailedToLoad(view: BannerView, error: BannerErrorInfo) {
                     Log.w("UnityBanner", "Banner failed to load: ${error.errorMessage}")
                 }
@@ -63,3 +65,4 @@ class UnityBannerViewManager : SimpleViewManager<FrameLayout>() {
         return container
     }
 }
+
