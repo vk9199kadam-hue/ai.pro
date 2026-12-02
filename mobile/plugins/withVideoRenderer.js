@@ -8,7 +8,7 @@ const {
   withDangerousMod,
 } = require('@expo/config-plugins');
 
-const ADMOB_APP_ID = 'ca-app-pub-7031012358166957~5588435145';
+const STARTIO_APP_ID = '211333652';
 
 function copyDirRecursive(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
@@ -39,15 +39,15 @@ module.exports = function withVideoRenderer(config) {
       }
       mainApp['meta-data'] = mainApp['meta-data'] || [];
       const existing = mainApp['meta-data'].find(
-        (m) => m.$?.['android:name'] === 'com.google.android.gms.ads.APPLICATION_ID'
+        (m) => m.$?.['android:name'] === 'com.startapp.sdk.APPLICATION_ID'
       );
       if (existing) {
-        existing.$['android:value'] = ADMOB_APP_ID;
+        existing.$['android:value'] = STARTIO_APP_ID;
       } else {
         mainApp['meta-data'].push({
           $: {
-            'android:name': 'com.google.android.gms.ads.APPLICATION_ID',
-            'android:value': ADMOB_APP_ID,
+            'android:name': 'com.startapp.sdk.APPLICATION_ID',
+            'android:value': STARTIO_APP_ID,
           },
         });
       }
@@ -89,6 +89,8 @@ module.exports = function withVideoRenderer(config) {
     // On-device yt-dlp + FFmpeg (sideloaded APK extraction on user's own IP)
     implementation "io.github.junkfood02.youtubedl-android:library:0.18.1"
     implementation "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1"
+    // Start.io (StartApp) Ads SDK (works on website-distributed APKs)
+    implementation "com.startapp:inapp-sdk:5.5.2"
 `;
       contents = contents.replace(
         /dependencies\s*\{/,

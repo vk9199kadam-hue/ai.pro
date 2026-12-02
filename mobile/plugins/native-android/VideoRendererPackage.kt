@@ -11,12 +11,13 @@ class VideoRendererPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
         return listOf(
             VideoRendererModule(reactContext),
-            YoutubeDownloaderModule(reactContext)
+            YoutubeDownloaderModule(reactContext),
+            StartIoAdsModule(reactContext)
         )
     }
 
-    override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<View, ReactShadowNode<*>>> {
-        return emptyList()
+    override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
+        return listOf(StartIoBannerViewManager())
     }
 }
 

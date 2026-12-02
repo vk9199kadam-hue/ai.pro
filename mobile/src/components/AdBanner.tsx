@@ -1,55 +1,31 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { ADMOB_CONFIG, isAdMobNativeAvailable, ensureAdsInitialized } from '../services/admob';
+import React from 'react';
+import { View, Text, StyleSheet, requireNativeComponent } from 'react-native';
+import { STARTIO_CONFIG, isStartIoNativeAvailable } from '../services/admob';
 
 interface AdBannerProps {
   placement?: 'bottom_dock' | 'inline';
 }
 
+const NativeStartIoBanner = isStartIoNativeAvailable()
+  ? requireNativeComponent<any>('StartIoBannerView')
+  : null;
+
 export const AdBanner: React.FC<AdBannerProps> = ({ placement = 'inline' }) => {
-  const [adFailed, setAdFailed] = useState(false);
-  const [sdkReady, setSdkReady] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    if (isAdMobNativeAvailable()) {
-      ensureAdsInitialized()
-        .then((sdk) => {
-          if (mounted && sdk) setSdkReady(true);
-        })
-        .catch(() => {
-          if (mounted) setAdFailed(true);
-        });
-    }
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  if (sdkReady && isAdMobNativeAvailable() && !adFailed) {
-    try {
-      const { BannerAd, BannerAdSize } = require('react-native-google-mobile-ads');
-      return (
-        <View style={[styles.nativeBannerWrap, placement === 'bottom_dock' && styles.bottomDock]}>
-          <BannerAd
-            unitId={ADMOB_CONFIG.BANNER_ID}
-            size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-            onAdFailedToLoad={() => setAdFailed(true)}
-          />
-        </View>
-      );
-    } catch {
-      // Fallback to placeholder below
-    }
+  if (NativeStartIoBanner) {
+    return (
+      <View style={[styles.nativeBannerWrap, placement === 'bottom_dock' && styles.bottomDock]}>
+        <NativeStartIoBanner style={styles.nativeBanner} />
+      </View>
+    );
   }
 
   return (
     <View style={[styles.container, placement === 'bottom_dock' && styles.bottomDock]}>
       <View style={styles.adPill}>
         <Text style={styles.adTag}>AD</Text>
-        <Text style={styles.adTitle}>Google AdMob Banner</Text>
+        <Text style={styles.adTitle}>Start.io Banner Ad</Text>
       </View>
-      <Text style={styles.adUnit}>Unit: {ADMOB_CONFIG.BANNER_ID.slice(0, 28)}...</Text>
+      <Text style={styles.adUnit}>App ID: {STARTIO_CONFIG.APP_ID}</Text>
     </View>
   );
 };
@@ -59,6 +35,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 8,
+    minHeight: 52,
+  },
+  nativeBanner: {
+    width: 320,
+    height: 50,
   },
   container: {
     backgroundColor: '#FFFFFF',

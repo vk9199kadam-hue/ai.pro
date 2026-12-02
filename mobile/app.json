@@ -11,17 +11,13 @@
         "READ_MEDIA_VIDEO",
         "WRITE_EXTERNAL_STORAGE",
         "READ_EXTERNAL_STORAGE",
-        "INTERNET"
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "com.google.android.gms.permission.AD_ID"
       ]
     },
     "plugins": [
       "expo-video",
-      [
-        "react-native-google-mobile-ads",
-        {
-          "androidAppId": "ca-app-pub-7031012358166957~5588435145"
-        }
-      ],
       "./plugins/withVideoRenderer"
     ],
     "extra": {
@@ -29,8 +25,5 @@
         "projectId": "6043daf3-aac8-42d9-ae13-256e4efcc0a7"
       }
     }
-  },
-  "react-native-google-mobile-ads": {
-    "android_app_id": "ca-app-pub-7031012358166957~5588435145"
   }
 }
