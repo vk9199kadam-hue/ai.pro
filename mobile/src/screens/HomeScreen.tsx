@@ -98,14 +98,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
       {/* Paste YouTube Link + Clip Count (Max 5) */}
       <View style={styles.card}>
         <Text style={styles.cardLabel}>Paste YouTube / Podcast Link</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="https://youtube.com/watch?v=..."
-          placeholderTextColor="#94A3B8"
-          value={url}
-          onChangeText={setUrl}
-          autoCapitalize="none"
-        />
+        <View style={styles.inputRow}>
+          <TextInput
+            style={styles.input}
+            placeholder="https://youtube.com/watch?v=..."
+            placeholderTextColor="#94A3B8"
+            value={url}
+            onChangeText={setUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            multiline={false}
+            numberOfLines={1}
+          />
+          {url.length > 0 && (
+            <TouchableOpacity style={styles.clearBtn} onPress={() => setUrl('')}>
+              <Text style={styles.clearBtnText}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
         <Text style={styles.clipCountLabel}>Number of Shorts to Generate (Max 5)</Text>
         <View style={styles.clipCountRow}>
@@ -183,15 +193,35 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   cardLabel: { color: '#14171F', fontSize: 15, fontWeight: '700', marginBottom: 10 },
-  input: {
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
-    padding: 14,
-    color: '#14171F',
-    fontSize: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 16,
+    borderColor: '#E5E9F0',
+    marginBottom: 14,
+    paddingRight: 8,
+  },
+  input: {
+    flex: 1,
+    height: 48,
+    paddingHorizontal: 14,
+    color: '#14171F',
+    fontSize: 15,
+  },
+  clearBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearBtnText: {
+    color: '#64748B',
+    fontSize: 13,
+    fontWeight: '700',
   },
   clipCountLabel: { color: '#475569', fontSize: 12, fontWeight: '700', marginBottom: 8 },
   clipCountRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6, marginBottom: 18 },
