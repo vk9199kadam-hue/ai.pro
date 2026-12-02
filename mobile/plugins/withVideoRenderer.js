@@ -28,11 +28,13 @@ function copyDirRecursive(src, dest) {
  * and Google AdMob App ID automatically during `expo prebuild` / `eas build`.
  */
 module.exports = function withVideoRenderer(config) {
-  // 0. Inject Google AdMob App ID (and ensure extractNativeLibs is not hardcoded in manifest)
+  // 0. Inject Google AdMob App ID & allow HTTP traffic to Oracle backend IP
   config = withAndroidManifest(config, (mod) => {
     const mainApp = mod.modResults.manifest.application?.[0];
     if (mainApp) {
-      if (mainApp.$ && mainApp.$['android:extractNativeLibs']) {
+      mainApp.$ = mainApp.$ || {};
+      mainApp.$['android:usesCleartextTraffic'] = 'true';
+      if (mainApp.$['android:extractNativeLibs']) {
         delete mainApp.$['android:extractNativeLibs'];
       }
       mainApp['meta-data'] = mainApp['meta-data'] || [];

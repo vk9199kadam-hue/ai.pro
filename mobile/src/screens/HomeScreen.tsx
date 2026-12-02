@@ -45,7 +45,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
     setLoading(true);
     try {
       const onDevice = isOnDeviceYoutubeAvailable();
-      const transcriptSegments = onDevice ? await extractTranscriptOnDevice(cleanUrl) : [];
+      const transcriptSegments = await extractTranscriptOnDevice(cleanUrl);
       const data = await analyzeYouTubeLink(cleanUrl, numClips, {
         transcriptSegments,
         skipServerExtraction: onDevice,

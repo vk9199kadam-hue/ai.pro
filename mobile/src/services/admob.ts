@@ -1,4 +1,5 @@
 import { NativeModules, Platform } from 'react-native';
+import Constants from 'expo-constants';
 
 /**
  * Google AdMob Monetization Configuration (ClipSnap AI)
@@ -13,7 +14,17 @@ export const ADMOB_CONFIG = {
 let adsInitialized = false;
 
 export function isAdMobNativeAvailable(): boolean {
-  return Platform.OS === 'android' && !!NativeModules.RNGoogleMobileAdsModule;
+  if (Platform.OS !== 'android') return false;
+  // In Expo Go (storeClient), native AdMob module is not present
+  if (Constants.executionEnvironment === 'storeClient') return false;
+  if (NativeModules.RNGoogleMobileAdsModule) return true;
+  // Support RN New Architecture (TurboModules) where NativeModules proxy may be lazy
+  try {
+    require('react-native-google-mobile-ads');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function getMobileAdsSdk(): any | null {
