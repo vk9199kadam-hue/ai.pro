@@ -75,8 +75,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
       const newBal = await claimAdRewardCredit(userId);
       setCredits(newBal);
       Alert.alert('🎉 Bonus Earned!', '+2 Free Clip Credits added to your balance.');
-    } catch {
-      Alert.alert('Ad Error', 'Could not load rewarded video. Please try again later.');
+    } catch (err: any) {
+      Alert.alert('Ad Not Ready', err?.message || 'Could not load ad right now. Please try again in a moment.');
     }
   };
 

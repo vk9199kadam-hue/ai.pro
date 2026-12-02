@@ -35,6 +35,11 @@ class YoutubeDownloaderModule(private val reactContext: ReactApplicationContext)
                 val appCtx = reactContext.applicationContext
                 YoutubeDL.getInstance().init(appCtx)
                 FFmpeg.getInstance().init(appCtx)
+                try {
+                    YoutubeDL.getInstance().updateYoutubeDL(appCtx, YoutubeDL.UpdateChannel._STABLE)
+                } catch (e: Exception) {
+                    Log.w(TAG, "yt-dlp self-update skipped: ${e.message}")
+                }
                 initialized = true
                 Log.i(TAG, "YoutubeDL + FFmpeg initialized on device")
             }

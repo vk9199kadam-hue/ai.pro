@@ -118,11 +118,37 @@ class StartIoAdsModule(private val reactContext: ReactApplicationContext) :
                     }
 
                     override fun onFailedToReceiveAd(failedAd: Ad?) {
-                        if (!settled) {
-                            settled = true
-                            val msg = failedAd?.errorMessage ?: "No rewarded video available right now."
-                            promise.reject("AD_LOAD_FAILED", msg)
-                        }
+                        Log.w(TAG, "Rewarded video failed (${failedAd?.errorMessage}), trying automatic ad fallback")
+                        val fallbackAd = StartAppAd(host)
+                        fallbackAd.loadAd(StartAppAd.AdMode.AUTOMATIC, object : AdEventListener {
+                            override fun onReceiveAd(ad2: Ad) {
+                                fallbackAd.showAd(object : AdDisplayListener {
+                                    override fun adDisplayed(a: Ad?) {}
+                                    override fun adClicked(a: Ad?) {}
+                                    override fun adHidden(a: Ad?) {
+                                        if (!settled) {
+                                            settled = true
+                                            promise.resolve(true)
+                                        }
+                                    }
+
+                                    override fun adNotDisplayed(a: Ad?) {
+                                        if (!settled) {
+                                            settled = true
+                                            promise.reject("AD_NOT_DISPLAYED", "Could not display ad.")
+                                        }
+                                    }
+                                })
+                            }
+
+                            override fun onFailedToReceiveAd(failed2: Ad?) {
+                                if (!settled) {
+                                    settled = true
+                                    val msg = failed2?.errorMessage ?: failedAd?.errorMessage ?: "No ads available right now."
+                                    promise.reject("AD_LOAD_FAILED", msg)
+                                }
+                            }
+                        })
                     }
                 })
             } catch (e: Exception) {
