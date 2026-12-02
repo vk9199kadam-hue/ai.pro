@@ -30,6 +30,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.CanvasOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
@@ -154,7 +155,7 @@ class VideoRendererModule(private val reactContext: ReactApplicationContext) :
                 watermarkPosition = watermarkPosition,
                 logoBitmap = logoBitmap
             )
-            val overlayEffect = OverlayEffect(ImmutableList.of(overlay))
+            val overlayEffect = OverlayEffect(ImmutableList.of<TextureOverlay>(overlay))
 
             val videoEffects: List<Effect> = listOf(presentationEffect, overlayEffect)
             val editedMediaItem = EditedMediaItem.Builder(mediaItem)
