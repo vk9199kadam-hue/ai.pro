@@ -11,7 +11,13 @@ from email.mime.text import MIMEText
 from typing import Optional, Dict, Any
 
 JWT_SECRET = os.getenv("JWT_SECRET", "clipsnap-vk-org-default-jwt-secret-change-me")
-TOKEN_TTL_SECONDS = 30 * 24 * 3600  # 30 days
+ACCESS_TOKEN_TTL_SECONDS = 30 * 60  # 30 minutes short-lived access token
+REFRESH_TOKEN_TTL_DAYS = 30
+
+
+def hash_secret_token(raw_value: str) -> str:
+    """One-way SHA-256 digest for OTP codes and refresh tokens (never stored in plaintext)."""
+    return hashlib.sha256(f"{JWT_SECRET}:{raw_value}".encode("utf-8")).hexdigest()
 
 
 def hash_password(password: str) -> str:
@@ -49,13 +55,18 @@ def create_access_token(user_id: str, email: str) -> str:
             {
                 "sub": user_id,
                 "email": email,
-                "exp": int(time.time()) + TOKEN_TTL_SECONDS,
+                "typ": "access",
+                "exp": int(time.time()) + ACCESS_TOKEN_TTL_SECONDS,
             }
         ).encode("utf-8")
     )
     signing_input = f"{header}.{payload}".encode("ascii")
     sig = _b64url(hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest())
     return f"{header}.{payload}.{sig}"
+
+
+def create_refresh_token_value() -> str:
+    return secrets.token_urlsafe(48)
 
 
 def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
@@ -136,3 +147,4 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str) -> str:
 
     print(f"[auth] OTP for {to_email} ({purpose}): {otp_code}")
     return "console"
+

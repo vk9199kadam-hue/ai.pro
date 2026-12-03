@@ -1,8 +1,10 @@
 import os
 import time
 import uuid
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends
 from pydantic import BaseModel
+from app.core.security import get_current_user, rate_limit, validate_youtube_url
+from app.database.models import User
 from app.schemas.manifest import AnalyzeRequest, AnalyzeResponse, ViralClip, PrepareClipRequest, RenderManifest, RenderResponse, SocialKit
 from app.services.transcript import extract_video_id, get_transcript, format_transcript_with_timestamps, extract_relative_words
 from app.services.gemini_service import analyze_viral_moments
@@ -43,15 +45,19 @@ def cleanup_old_media(max_age_minutes: int = 30) -> int:
 class CleanupRequest(BaseModel):
     rendered_url: str
 
-@router.post("/analyze", response_model=AnalyzeResponse)
-def analyze_video(request: AnalyzeRequest, background_tasks: BackgroundTasks):
+@router.post("/analyze", response_model=AnalyzeResponse, dependencies=[Depends(rate_limit("analyze", 15, 60))])
+def analyze_video(
+    request: AnalyzeRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+):
     """
     Analyze YouTube video, extract speech transcript,
     and call Gemini Flash to identify viral hooks and generate Social Media Kit.
     """
     # Run cleanup BEFORE extracting new/cached clips so active clips are never deleted after response
     cleanup_old_media(30)
-    clean_url = (request.url or "").strip("'\" \t\r\n")
+    clean_url = validate_youtube_url(request.url)
     video_id = extract_video_id(clean_url)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL provided")

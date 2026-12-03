@@ -23,9 +23,18 @@ class OtpCode(Base):
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     email = Column(String(255), nullable=False, index=True)
     purpose = Column(String(20), nullable=False)  # 'SIGNUP' | 'RESET'
-    code = Column(String(10), nullable=False)
+    code = Column(String(128), nullable=False)  # SHA-256 hashed OTP
     attempts = Column(Integer, default=0, nullable=False)
     expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("users.user_id"), nullable=False, index=True)
+    token_hash = Column(String(128), unique=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    revoked = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 class UserCredits(Base):

@@ -1,96 +1,133 @@
-import uuid
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from datetime import datetime, timedelta
 from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from app.core.security import get_current_user, rate_limit
+from app.database.models import CreditTransaction, User, UserCredits
 from app.database.session import get_db
-from app.database.models import User, UserCredits, CreditTransaction
 
 router = APIRouter(prefix="/credits", tags=["Credits & Monetization"])
+
+MAX_DAILY_AD_REWARDS = 10
+AD_REWARD_COOLDOWN_SECONDS = 15
+
 
 class BalanceResponse(BaseModel):
     user_id: str
     balance: int
 
+
 class ClaimAdRewardRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     ad_unit_id: Optional[str] = "rewarded_ad_clip"
     idempotency_key: str
 
+
 class DeductCreditRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     clip_id: str
     idempotency_key: str
 
-@router.get("/balance/{user_id}", response_model=BalanceResponse)
-def get_user_balance(user_id: str, db: Session = Depends(get_db)):
-    """Fetch user credit balance."""
-    credit_record = db.query(UserCredits).filter(UserCredits.user_id == user_id).first()
+
+@router.get("/balance/{user_id}", response_model=BalanceResponse, dependencies=[Depends(rate_limit("credits_bal", 30, 60))])
+def get_user_balance(
+    user_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Fetch authenticated user's own credit balance (IDOR protected)."""
+    if user_id != current_user.user_id:
+        raise HTTPException(status_code=403, detail="Forbidden: cannot access another user's balance.")
+
+    credit_record = db.query(UserCredits).filter(UserCredits.user_id == current_user.user_id).first()
     if not credit_record:
-        # Auto-create user with 5 free clips
-        new_user = User(user_id=user_id, email=f"{user_id}@device.user")
-        new_credits = UserCredits(user_id=user_id, balance=5)
+        credit_record = UserCredits(user_id=current_user.user_id, balance=5)
         bonus_tx = CreditTransaction(
-            user_id=user_id,
+            user_id=current_user.user_id,
             amount=5,
             reason="SIGNUP_BONUS",
-            idempotency_key=f"bonus_{user_id}"
+            idempotency_key=f"bonus_{current_user.user_id}",
         )
-        db.add_all([new_user, new_credits, bonus_tx])
+        db.add_all([credit_record, bonus_tx])
         db.commit()
-        return BalanceResponse(user_id=user_id, balance=5)
-        
-    return BalanceResponse(user_id=user_id, balance=credit_record.balance)
+    return BalanceResponse(user_id=current_user.user_id, balance=credit_record.balance)
 
-@router.post("/claim-ad-reward", response_model=BalanceResponse)
-def claim_ad_reward(req: ClaimAdRewardRequest, db: Session = Depends(get_db)):
-    """Reward user with +2 clip credits after completing an AdMob rewarded ad."""
-    # Check idempotency
+
+@router.post("/claim-ad-reward", response_model=BalanceResponse, dependencies=[Depends(rate_limit("credits_ad", 12, 60))])
+def claim_ad_reward(
+    req: ClaimAdRewardRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Reward authenticated user with +2 credits with replay, cooldown, and daily cap protection."""
+    uid = current_user.user_id
     existing_tx = db.query(CreditTransaction).filter(
         CreditTransaction.idempotency_key == req.idempotency_key
     ).first()
     if existing_tx:
-        credit = db.query(UserCredits).filter(UserCredits.user_id == req.user_id).first()
-        return BalanceResponse(user_id=req.user_id, balance=credit.balance if credit else 0)
+        credit = db.query(UserCredits).filter(UserCredits.user_id == uid).first()
+        return BalanceResponse(user_id=uid, balance=credit.balance if credit else 0)
 
-    credit = db.query(UserCredits).filter(UserCredits.user_id == req.user_id).first()
+    since_24h = datetime.utcnow() - timedelta(hours=24)
+    recent_ads = (
+        db.query(CreditTransaction)
+        .filter(
+            CreditTransaction.user_id == uid,
+            CreditTransaction.reason == "REWARD_AD",
+            CreditTransaction.created_at >= since_24h,
+        )
+        .order_by(CreditTransaction.created_at.desc())
+        .all()
+    )
+    if len(recent_ads) >= MAX_DAILY_AD_REWARDS:
+        raise HTTPException(status_code=429, detail="Daily rewarded ad limit reached. Please try again tomorrow.")
+    if recent_ads and recent_ads[0].created_at > datetime.utcnow() - timedelta(seconds=AD_REWARD_COOLDOWN_SECONDS):
+        raise HTTPException(status_code=429, detail="Please wait a moment before claiming another ad reward.")
+
+    credit = db.query(UserCredits).filter(UserCredits.user_id == uid).first()
     if not credit:
-        credit = UserCredits(user_id=req.user_id, balance=5)
+        credit = UserCredits(user_id=uid, balance=5)
         db.add(credit)
 
     credit.balance += 2
     tx = CreditTransaction(
-        user_id=req.user_id,
+        user_id=uid,
         amount=2,
         reason="REWARD_AD",
-        idempotency_key=req.idempotency_key
+        idempotency_key=req.idempotency_key,
     )
     db.add(tx)
     db.commit()
-    return BalanceResponse(user_id=req.user_id, balance=credit.balance)
+    return BalanceResponse(user_id=uid, balance=credit.balance)
 
-@router.post("/deduct-export", response_model=BalanceResponse)
-def deduct_credit_for_export(req: DeductCreditRequest, db: Session = Depends(get_db)):
-    """Deduct 1 credit when user exports a clip."""
+
+@router.post("/deduct-export", response_model=BalanceResponse, dependencies=[Depends(rate_limit("credits_deduct", 20, 60))])
+def deduct_credit_for_export(
+    req: DeductCreditRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Deduct 1 credit from the authenticated user when exporting a clip."""
+    uid = current_user.user_id
     existing_tx = db.query(CreditTransaction).filter(
         CreditTransaction.idempotency_key == req.idempotency_key
     ).first()
     if existing_tx:
-        credit = db.query(UserCredits).filter(UserCredits.user_id == req.user_id).first()
-        return BalanceResponse(user_id=req.user_id, balance=credit.balance if credit else 0)
+        credit = db.query(UserCredits).filter(UserCredits.user_id == uid).first()
+        return BalanceResponse(user_id=uid, balance=credit.balance if credit else 0)
 
-    credit = db.query(UserCredits).filter(UserCredits.user_id == req.user_id).first()
+    credit = db.query(UserCredits).filter(UserCredits.user_id == uid).first()
     if not credit or credit.balance < 1:
         raise HTTPException(status_code=402, detail="Insufficient credits. Watch an ad to earn more!")
 
     credit.balance -= 1
     tx = CreditTransaction(
-        user_id=req.user_id,
+        user_id=uid,
         amount=-1,
         reason="EXPORT_CLIP",
-        idempotency_key=req.idempotency_key
+        idempotency_key=req.idempotency_key,
     )
     db.add(tx)
     db.commit()
-    return BalanceResponse(user_id=req.user_id, balance=credit.balance)
-
+    return BalanceResponse(user_id=uid, balance=credit.balance)
