@@ -1,5 +1,7 @@
+import asyncio
 import os
-from fastapi import FastAPI
+import time
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
@@ -20,15 +22,49 @@ MEDIA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 os.makedirs(os.path.join(MEDIA_DIR, "clips"), exist_ok=True)
 app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")
 
-# Initialize Database tables
-@app.on_event("startup")
-def on_startup():
-    init_db()
+MEDIA_CLEANUP_TTL_SECONDS = 24 * 3600
 
-# CORS setup for mobile client access
+
+def _cleanup_expired_media_files():
+    """Remove temporary media/clip files older than 24 hours to protect disk space."""
+    now = time.time()
+    for root, _dirs, files in os.walk(MEDIA_DIR):
+        for name in files:
+            path = os.path.join(root, name)
+            try:
+                if now - os.path.getmtime(path) > MEDIA_CLEANUP_TTL_SECONDS:
+                    os.remove(path)
+            except OSError:
+                pass
+
+
+async def _periodic_media_cleanup():
+    while True:
+        _cleanup_expired_media_files()
+        await asyncio.sleep(6 * 3600)
+
+
+# Initialize Database tables and start background media cleanup
+@app.on_event("startup")
+async def on_startup():
+    init_db()
+    asyncio.create_task(_periodic_media_cleanup())
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+# CORS setup for trusted web origins
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -1,6 +1,9 @@
+import hashlib
+import hmac
+import os
 from datetime import datetime, timedelta
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.core.security import get_current_user, rate_limit
@@ -102,6 +105,54 @@ def claim_ad_reward(
     return BalanceResponse(user_id=uid, balance=credit.balance)
 
 
+@router.get("/unity-s2s-callback")
+def unity_ads_s2s_callback(
+    request: Request,
+    sid: str,
+    oid: str,
+    hmac_sig: str = "",
+    db: Session = Depends(get_db),
+):
+    """
+    Unity Ads Server-to-Server (S2S) rewarded callback endpoint.
+    Verifies HMAC-SHA256 signature using UNITY_ADS_SECRET_KEY and enforces oid replay protection.
+    """
+    secret = os.getenv("UNITY_ADS_SECRET_KEY", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Unity Ads S2S secret not configured.")
+
+    params = dict(request.query_params)
+    provided_sig = params.pop("hmac", None) or hmac_sig
+    if not provided_sig:
+        raise HTTPException(status_code=403, detail="Missing HMAC signature.")
+
+    canonical = ",".join(f"{k}={params[k]}" for k in sorted(params.keys()))
+    expected_sig = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.md5).hexdigest()
+    expected_sha256 = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not (
+        hmac.compare_digest(provided_sig.lower(), expected_sig.lower())
+        or hmac.compare_digest(provided_sig.lower(), expected_sha256.lower())
+    ):
+        raise HTTPException(status_code=403, detail="Invalid Unity Ads S2S signature.")
+
+    tx_key = f"unity_s2s_{oid}"
+    if db.query(CreditTransaction).filter(CreditTransaction.idempotency_key == tx_key).first():
+        return {"status": "ok", "duplicate": True}
+
+    user = db.query(User).filter(User.user_id == sid).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    credit = db.query(UserCredits).filter(UserCredits.user_id == sid).first()
+    if not credit:
+        credit = UserCredits(user_id=sid, balance=5)
+        db.add(credit)
+    credit.balance += 2
+    db.add(CreditTransaction(user_id=sid, amount=2, reason="REWARD_AD_S2S", idempotency_key=tx_key))
+    db.commit()
+    return {"status": "ok", "balance": credit.balance}
+
+
 @router.post("/deduct-export", response_model=BalanceResponse, dependencies=[Depends(rate_limit("credits_deduct", 20, 60))])
 def deduct_credit_for_export(
     req: DeductCreditRequest,
@@ -131,3 +182,51 @@ def deduct_credit_for_export(
     db.add(tx)
     db.commit()
     return BalanceResponse(user_id=uid, balance=credit.balance)
+
+
+@router.get("/unity-s2s-callback")
+def unity_ads_s2s_callback(
+    request: Request,
+    sid: str,
+    oid: str,
+    hmac_sig: str = "",
+    db: Session = Depends(get_db),
+):
+    """
+    Unity Ads Server-to-Server (S2S) rewarded callback endpoint.
+    Verifies HMAC-SHA256 signature using UNITY_ADS_SECRET_KEY and enforces oid replay protection.
+    """
+    secret = os.getenv("UNITY_ADS_SECRET_KEY", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Unity Ads S2S secret not configured.")
+
+    params = dict(request.query_params)
+    provided_sig = params.pop("hmac", None) or hmac_sig
+    if not provided_sig:
+        raise HTTPException(status_code=403, detail="Missing HMAC signature.")
+
+    canonical = ",".join(f"{k}={params[k]}" for k in sorted(params.keys()))
+    expected_sig = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.md5).hexdigest()
+    expected_sha256 = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not (
+        hmac.compare_digest(provided_sig.lower(), expected_sig.lower())
+        or hmac.compare_digest(provided_sig.lower(), expected_sha256.lower())
+    ):
+        raise HTTPException(status_code=403, detail="Invalid Unity Ads S2S signature.")
+
+    tx_key = f"unity_s2s_{oid}"
+    if db.query(CreditTransaction).filter(CreditTransaction.idempotency_key == tx_key).first():
+        return {"status": "ok", "duplicate": True}
+
+    user = db.query(User).filter(User.user_id == sid).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    credit = db.query(UserCredits).filter(UserCredits.user_id == sid).first()
+    if not credit:
+        credit = UserCredits(user_id=sid, balance=5)
+        db.add(credit)
+    credit.balance += 2
+    db.add(CreditTransaction(user_id=sid, amount=2, reason="REWARD_AD_S2S", idempotency_key=tx_key))
+    db.commit()
+    return {"status": "ok", "balance": credit.balance}

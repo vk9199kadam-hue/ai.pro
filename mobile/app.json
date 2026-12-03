@@ -3,6 +3,7 @@
     "name": "ClipSnap AI - Viral Shorts Maker",
     "slug": "ai-viral-shorts",
     "version": "1.0.0",
+    "jsEngine": "hermes",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "splash": {

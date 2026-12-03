@@ -36,7 +36,12 @@ class Settings:
     UPLOAD_DIR: str = os.getenv("UPLOAD_DIR", "uploads")
     EXPORT_DIR: str = os.getenv("EXPORT_DIR", "exports")
     
-    # CORS
-    CORS_ORIGINS: list = ["*"]
+    # CORS (trusted web origins only; mobile native clients do not use browser CORS)
+    CORS_ORIGINS: list = [
+        o.strip()
+        for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+        if o.strip()
+    ]
+    CORS_ORIGIN_REGEX: str = os.getenv("CORS_ORIGIN_REGEX", r"https://.*\.vercel\.app")
 
 settings = Settings()

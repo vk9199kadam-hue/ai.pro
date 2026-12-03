@@ -3,6 +3,7 @@ import time
 import uuid
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends
 from pydantic import BaseModel
+from app.api.admin import require_admin
 from app.core.security import get_current_user, rate_limit, validate_youtube_url
 from app.database.models import User
 from app.schemas.manifest import AnalyzeRequest, AnalyzeResponse, ViralClip, PrepareClipRequest, RenderManifest, RenderResponse, SocialKit
@@ -262,7 +263,10 @@ async def render_clip_video(manifest: RenderManifest):
         raise HTTPException(status_code=500, detail=f"Video composition failed: {str(e)}")
 
 @router.post("/clips/cleanup")
-async def cleanup_rendered_clip(payload: CleanupRequest):
+async def cleanup_rendered_clip(
+    payload: CleanupRequest,
+    _current_user: User = Depends(get_current_user),
+):
     """Deletes temporary rendered MP4 from server after mobile download completes."""
     fname = os.path.basename(payload.rendered_url.split("?")[0])
     if not fname.startswith("rendered_") or not fname.endswith(".mp4"):
@@ -278,7 +282,7 @@ async def cleanup_rendered_clip(payload: CleanupRequest):
 
 
 @router.get("/loadbalancer/status")
-async def get_load_balancer_status():
+async def get_load_balancer_status(_admin: User = Depends(require_admin)):
     """
     Returns real-time status, health, and throughput metrics 
     for the Gemini API multi-key pool.
