@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.api.analyze import router as analyze_router
 from app.api.credits import router as credits_router
 from app.api.auth import router as auth_router
+from app.api.admin import router as admin_router
 from app.database.session import init_db
 
 app = FastAPI(
@@ -35,6 +36,7 @@ app.add_middleware(
 
 # Include API Routers
 app.include_router(auth_router, prefix=settings.API_V1_STR)
+app.include_router(admin_router, prefix=settings.API_V1_STR)
 app.include_router(analyze_router, prefix=settings.API_V1_STR)
 app.include_router(credits_router, prefix=settings.API_V1_STR)
 
