@@ -13,11 +13,13 @@ import { showRewardedVideoAd } from '../services/admob';
 interface HomeScreenProps {
   onClipsFound: (clips: ViralClip[], videoUrl: string) => void;
   userId: string;
+  userName?: string;
+  onLogout?: () => void;
 }
 
 const CLIP_COUNT_OPTIONS = [1, 2, 3, 4, 5] as const;
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) => {
+export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId, userName, onLogout }) => {
   const [url, setUrl] = useState('');
   const [numClips, setNumClips] = useState<number>(3);
   const [loading, setLoading] = useState(false);
@@ -85,12 +87,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId }) 
       {/* Header & Credit Balance */}
       <View style={styles.headerRow}>
         <View>
-          <Text style={styles.greetingText}>ClipSnap Studio</Text>
+          <Text style={styles.greetingText}>{userName ? `Hi, ${userName}` : 'ClipSnap Studio'}</Text>
           <Text style={styles.appTitle}>ClipSnap <Text style={styles.aiBadge}>AI</Text></Text>
         </View>
-        <TouchableOpacity style={styles.creditPill} onPress={handleWatchAd}>
-          <Text style={styles.creditText}>⚡ {credits} Credits (+2 Free)</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <TouchableOpacity style={styles.creditPill} onPress={handleWatchAd}>
+            <Text style={styles.creditText}>⚡ {credits} Credits (+2)</Text>
+          </TouchableOpacity>
+          {onLogout && (
+            <TouchableOpacity style={styles.logoutPill} onPress={onLogout}>
+              <Text style={styles.logoutText}>Logout</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       <Text style={styles.tagline}>Turn Long YouTube Videos into Viral 9:16 Shorts in Seconds</Text>
@@ -177,8 +186,10 @@ const styles = StyleSheet.create({
   greetingText: { fontSize: 12, color: '#64748B', fontWeight: '600' },
   appTitle: { fontSize: 26, fontWeight: '800', color: '#14171F' },
   aiBadge: { color: '#D97706' },
-  creditPill: { backgroundColor: '#FFFDF0', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 24, borderWidth: 1.5, borderColor: '#F5E24B' },
+  creditPill: { backgroundColor: '#FFFDF0', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 24, borderWidth: 1.5, borderColor: '#F5E24B' },
   creditText: { color: '#14171F', fontWeight: '800', fontSize: 12 },
+  logoutPill: { backgroundColor: '#FFFFFF', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: '#E2E8F0' },
+  logoutText: { color: '#64748B', fontWeight: '700', fontSize: 11 },
   tagline: { fontSize: 14, color: '#64748B', marginBottom: 20, lineHeight: 20 },
   card: {
     backgroundColor: '#FFFDF0',

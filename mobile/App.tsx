@@ -1,20 +1,56 @@
-import React, { useState } from 'react';
-import { SafeAreaView, StatusBar, StyleSheet, View, TouchableOpacity, Text } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, SafeAreaView, StatusBar, StyleSheet, View, TouchableOpacity, Text } from 'react-native';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
 import { CarouselScreen } from './src/screens/CarouselScreen';
 import { EditorScreen } from './src/screens/EditorScreen';
 import { ExportScreen } from './src/screens/ExportScreen';
+import { AuthScreen } from './src/screens/AuthScreen';
 import { ViralClip, RenderManifest } from './src/types';
+import { AuthResponse, authGetMe } from './src/services/api';
+import { clearAuthSession, loadAuthSession, saveAuthSession } from './src/services/authStorage';
 
 export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [session, setSession] = useState<AuthResponse | null>(null);
   const [currentScreen, setCurrentScreen] = useState<'HOME' | 'CAROUSEL' | 'EDITOR' | 'EXPORT'>('HOME');
   const [activeTab, setActiveTab] = useState<'HOME' | 'DOWNLOADS'>('HOME');
   const [clips, setClips] = useState<ViralClip[]>([]);
   const [selectedClip, setSelectedClip] = useState<ViralClip | null>(null);
   const [videoUrl, setVideoUrl] = useState<string>('');
   const [renderManifest, setRenderManifest] = useState<RenderManifest | null>(null);
-  const [userId] = useState<string>('usr_dev_01');
+
+  useEffect(() => {
+    loadAuthSession()
+      .then(async (saved) => {
+        if (saved) {
+          setSession(saved);
+          try {
+            const freshUser = await authGetMe(saved.token);
+            const updated = { token: saved.token, user: freshUser };
+            setSession(updated);
+            saveAuthSession(updated);
+          } catch {
+            // Keep cached session if offline; expired tokens will re-prompt on next login
+          }
+        }
+      })
+      .finally(() => setAuthReady(true));
+  }, []);
+
+  const handleAuthenticated = (newSession: AuthResponse) => {
+    setSession(newSession);
+    saveAuthSession(newSession);
+  };
+
+  const handleLogout = async () => {
+    await clearAuthSession();
+    setSession(null);
+    setCurrentScreen('HOME');
+    setActiveTab('HOME');
+  };
+
+  const userId = session?.user.user_id || 'usr_dev_01';
 
   const handleClipsFound = (foundClips: ViralClip[], sourceUrl: string) => {
     setClips(foundClips);
@@ -37,6 +73,24 @@ export default function App() {
     setCurrentScreen('HOME');
   };
 
+  if (!authReady) {
+    return (
+      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <StatusBar barStyle="dark-content" />
+        <ActivityIndicator size="large" color="#F5E24B" />
+      </SafeAreaView>
+    );
+  }
+
+  if (!session) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="dark-content" />
+        <AuthScreen onAuthenticated={handleAuthenticated} />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
@@ -45,7 +99,12 @@ export default function App() {
         <View style={styles.mainShell}>
           <View style={styles.tabContent}>
             {activeTab === 'HOME' ? (
-              <HomeScreen onClipsFound={handleClipsFound} userId={userId} />
+              <HomeScreen
+                onClipsFound={handleClipsFound}
+                userId={userId}
+                userName={session.user.full_name}
+                onLogout={handleLogout}
+              />
             ) : (
               <DownloadsScreen />
             )}

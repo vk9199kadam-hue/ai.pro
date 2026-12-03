@@ -135,4 +135,56 @@ export const cleanupRenderedVideo = async (renderedUrl: string): Promise<void> =
   }
 };
 
+export interface AuthUser {
+  user_id: string;
+  email: string;
+  full_name: string;
+  balance: number;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+export const authSignup = async (fullName: string, email: string, password: string) => {
+  const res = await apiClient.post<{ ok: boolean; message: string; email: string }>('/auth/signup', {
+    full_name: fullName,
+    email,
+    password,
+  });
+  return res.data;
+};
+
+export const authVerifyOtp = async (email: string, otp: string): Promise<AuthResponse> => {
+  const res = await apiClient.post<AuthResponse>('/auth/verify-otp', { email, otp });
+  return res.data;
+};
+
+export const authLogin = async (email: string, password: string): Promise<AuthResponse> => {
+  const res = await apiClient.post<AuthResponse>('/auth/login', { email, password });
+  return res.data;
+};
+
+export const authForgotPassword = async (email: string) => {
+  const res = await apiClient.post<{ ok: boolean; message: string }>('/auth/forgot-password', { email });
+  return res.data;
+};
+
+export const authResetPassword = async (email: string, otp: string, newPassword: string) => {
+  const res = await apiClient.post<{ ok: boolean; message: string }>('/auth/reset-password', {
+    email,
+    otp,
+    new_password: newPassword,
+  });
+  return res.data;
+};
+
+export const authGetMe = async (token: string): Promise<AuthUser> => {
+  const res = await apiClient.get<AuthUser>('/auth/me', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return res.data;
+};
+
 
