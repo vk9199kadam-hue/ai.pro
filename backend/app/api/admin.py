@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.security import get_current_user, rate_limit
 from app.database.models import Clip, CreditTransaction, MediaSource, OtpCode, RefreshToken, User, UserCredits
 from app.database.session import get_db
-from app.services.gemini_service import get_load_balancer_status
+from app.services.gemini_service import key_pool
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -76,7 +76,7 @@ def get_admin_overview(
             "disk_free_gb": round(disk.free / (1024**3), 1),
             "db_size_kb": db_size_kb,
         },
-        "gemini_pool": get_load_balancer_status(),
+        "gemini_pool": key_pool.get_status(),
     }
 
 
