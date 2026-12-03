@@ -9,11 +9,24 @@ class User(Base):
     __tablename__ = "users"
     user_id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     email = Column(String(255), unique=True, nullable=False)
+    full_name = Column(String(120), nullable=True)
+    password_hash = Column(String(255), nullable=True)
+    is_verified = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     
     credit_record = relationship("UserCredits", back_populates="user", uselist=False)
     transactions = relationship("CreditTransaction", back_populates="user")
     media_sources = relationship("MediaSource", back_populates="user")
+
+class OtpCode(Base):
+    __tablename__ = "otp_codes"
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    email = Column(String(255), nullable=False, index=True)
+    purpose = Column(String(20), nullable=False)  # 'SIGNUP' | 'RESET'
+    code = Column(String(10), nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 class UserCredits(Base):
     __tablename__ = "user_credits"
