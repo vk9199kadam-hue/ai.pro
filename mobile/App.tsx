@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, SafeAreaView, StatusBar, StyleSheet, View, TouchableOpacity, Text } from 'react-native';
+import { ActivityIndicator, Alert, SafeAreaView, StatusBar, StyleSheet, View, TouchableOpacity, Text } from 'react-native';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
 import { CarouselScreen } from './src/screens/CarouselScreen';
@@ -7,7 +7,7 @@ import { EditorScreen } from './src/screens/EditorScreen';
 import { ExportScreen } from './src/screens/ExportScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { ViralClip, RenderManifest } from './src/types';
-import { AuthResponse, authGetMe } from './src/services/api';
+import { AuthResponse, authDeleteAccount, authGetMe, setApiAuthTokens } from './src/services/api';
 import { clearAuthSession, loadAuthSession, saveAuthSession } from './src/services/authStorage';
 
 export default function App() {
@@ -20,18 +20,30 @@ export default function App() {
   const [videoUrl, setVideoUrl] = useState<string>('');
   const [renderManifest, setRenderManifest] = useState<RenderManifest | null>(null);
 
+  const applySession = (next: AuthResponse | null) => {
+    setSession(next);
+    if (next) {
+      setApiAuthTokens(next.token, next.refresh_token || null, (refreshed) => {
+        setSession(refreshed);
+        saveAuthSession(refreshed);
+      });
+    } else {
+      setApiAuthTokens(null, null);
+    }
+  };
+
   useEffect(() => {
     loadAuthSession()
       .then(async (saved) => {
         if (saved) {
-          setSession(saved);
+          applySession(saved);
           try {
             const freshUser = await authGetMe(saved.token);
-            const updated = { token: saved.token, user: freshUser };
-            setSession(updated);
+            const updated = { ...saved, user: freshUser };
+            applySession(updated);
             saveAuthSession(updated);
           } catch {
-            // Keep cached session if offline; expired tokens will re-prompt on next login
+            // Keep cached session if offline; expired access tokens auto-refresh via interceptor
           }
         }
       })
@@ -39,15 +51,51 @@ export default function App() {
   }, []);
 
   const handleAuthenticated = (newSession: AuthResponse) => {
-    setSession(newSession);
+    applySession(newSession);
     saveAuthSession(newSession);
   };
 
-  const handleLogout = async () => {
-    await clearAuthSession();
-    setSession(null);
-    setCurrentScreen('HOME');
-    setActiveTab('HOME');
+  const handleLogout = () => {
+    Alert.alert('Account Options', `Signed in as ${session?.user.email || ''}`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Logout',
+        onPress: async () => {
+          await clearAuthSession();
+          applySession(null);
+          setCurrentScreen('HOME');
+          setActiveTab('HOME');
+        },
+      },
+      {
+        text: 'Delete Account',
+        style: 'destructive',
+        onPress: () => {
+          Alert.alert(
+            'Delete Account Permanently?',
+            'This will permanently delete your account, credits, and history.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Delete Forever',
+                style: 'destructive',
+                onPress: async () => {
+                  try {
+                    await authDeleteAccount();
+                    await clearAuthSession();
+                    applySession(null);
+                    setCurrentScreen('HOME');
+                    setActiveTab('HOME');
+                  } catch (err: any) {
+                    Alert.alert('Error', err?.response?.data?.detail || 'Could not delete account.');
+                  }
+                },
+              },
+            ]
+          );
+        },
+      },
+    ]);
   };
 
   const userId = session?.user.user_id || 'usr_dev_01';

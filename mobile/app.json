@@ -28,7 +28,8 @@
     },
     "plugins": [
       "expo-video",
-      "./plugins/withVideoRenderer"
+      "./plugins/withVideoRenderer",
+      "expo-secure-store"
     ],
     "extra": {
       "eas": {

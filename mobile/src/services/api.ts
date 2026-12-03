@@ -36,11 +36,55 @@ export const apiClient = axios.create({
   },
 });
 
-// Resilient Fallback: Only retry on public tunnel if one is explicitly configured
+let currentAccessToken: string | null = null;
+let currentRefreshToken: string | null = null;
+let onSessionRefreshed: ((session: AuthResponse) => void) | null = null;
+
+export const setApiAuthTokens = (
+  accessToken: string | null,
+  refreshToken: string | null = null,
+  refreshCallback?: (session: AuthResponse) => void
+) => {
+  currentAccessToken = accessToken;
+  currentRefreshToken = refreshToken;
+  if (refreshCallback) onSessionRefreshed = refreshCallback;
+};
+
+apiClient.interceptors.request.use((config) => {
+  if (currentAccessToken) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${currentAccessToken}`;
+  }
+  return config;
+});
+
+// Resilient Fallback + Automatic JWT Refresh Rotation on 401
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config;
+    if (
+      error.response?.status === 401 &&
+      currentRefreshToken &&
+      config &&
+      !config.__isRefreshRetry &&
+      !String(config.url || '').includes('/auth/')
+    ) {
+      config.__isRefreshRetry = true;
+      try {
+        const res = await axios.post<AuthResponse>(`${LOCAL_BASE_URL}/api/v1/auth/refresh`, {
+          refresh_token: currentRefreshToken,
+        });
+        currentAccessToken = res.data.token;
+        currentRefreshToken = res.data.refresh_token || currentRefreshToken;
+        if (onSessionRefreshed) onSessionRefreshed(res.data);
+        config.headers = config.headers || {};
+        config.headers.Authorization = `Bearer ${currentAccessToken}`;
+        return apiClient(config);
+      } catch {
+        // Refresh failed; caller handles re-login
+      }
+    }
     if (PUBLIC_TUNNEL_URL && !error.response && config && !config.__isRetry) {
       config.__isRetry = true;
       config.baseURL = `${PUBLIC_TUNNEL_URL}/api/v1`;
@@ -144,6 +188,7 @@ export interface AuthUser {
 
 export interface AuthResponse {
   token: string;
+  refresh_token?: string;
   user: AuthUser;
 }
 
@@ -185,6 +230,10 @@ export const authGetMe = async (token: string): Promise<AuthUser> => {
     headers: { Authorization: `Bearer ${token}` },
   });
   return res.data;
+};
+
+export const authDeleteAccount = async (): Promise<void> => {
+  await apiClient.delete('/auth/account');
 };
 
 
