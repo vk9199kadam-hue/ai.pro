@@ -94,18 +94,16 @@ def analyze_video(
             {"text": seg.text, "start": seg.start, "duration": seg.duration}
             for seg in request.transcript_segments
         ]
+        print(f"[Analyze] video={video_id} transcript_source=client segments={len(raw_transcript)}")
     else:
         raw_transcript = get_transcript(video_id)
+        print(f"[Analyze] video={video_id} transcript_source=server segments={len(raw_transcript)}")
+
     if not raw_transcript:
-        # Fallback transcript for videos without captions so testing is never blocked
-        raw_transcript = [
-            {"text": "The single most important rule to go viral is the first three seconds.", "start": 0.0, "duration": 4.5},
-            {"text": "If you don't hook the audience immediately, they will simply swipe to the next short.", "start": 4.5, "duration": 5.0},
-            {"text": "Here is the viral blueprint: first, present an impossible claim or controversial fact.", "start": 9.5, "duration": 5.5},
-            {"text": "Second, deliver the punchline clearly with high energy and no wasted words.", "start": 15.0, "duration": 5.0},
-            {"text": "And third, end on an open loop so viewers watch the video a second time.", "start": 20.0, "duration": 6.0},
-            {"text": "When you apply this structure, your retention stays above 100 percent.", "start": 26.0, "duration": 5.0},
-        ]
+        raise HTTPException(
+            status_code=422,
+            detail="Could not extract captions/subtitles for this video. Please try a YouTube video with captions (CC) enabled.",
+        )
 
     formatted_text = format_transcript_with_timestamps(raw_transcript)
     TRANSCRIPTS_CACHE[video_id] = raw_transcript

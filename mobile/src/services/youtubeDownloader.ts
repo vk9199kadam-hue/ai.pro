@@ -31,22 +31,68 @@ export async function extractTranscriptOnDevice(url: string): Promise<Transcript
   return extractTranscriptInJs(url);
 }
 
+function extractYoutubeVideoId(url: string): string | null {
+  const m = url.match(/(?:v=|\/shorts\/|\/live\/|\/embed\/|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m?.[1] || null;
+}
+
+async function fetchCaptionTracksViaInnertube(videoId: string): Promise<Array<{ baseUrl: string; languageCode?: string }>> {
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'com.google.android.youtube/19.29.37 (Linux; U; Android 13) gzip',
+      },
+      body: JSON.stringify({
+        videoId,
+        context: {
+          client: {
+            clientName: 'ANDROID',
+            clientVersion: '19.29.37',
+            androidSdkVersion: 33,
+            hl: 'en',
+            gl: 'US',
+          },
+        },
+      }),
+    });
+    const data = await res.json();
+    const tracks = data?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+    return Array.isArray(tracks) ? tracks : [];
+  } catch {
+    return [];
+  }
+}
+
 async function extractTranscriptInJs(url: string): Promise<TranscriptSegment[]> {
   try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36' },
-    });
-    const html = await res.text();
-    const match = html.match(/"captionTracks":(\[.*?\])/);
-    if (!match?.[1]) return [];
-    const tracks: Array<{ baseUrl: string; languageCode?: string }> = JSON.parse(match[1]);
+    let tracks: Array<{ baseUrl: string; languageCode?: string }> = [];
+    const videoId = extractYoutubeVideoId(url);
+    if (videoId) {
+      tracks = await fetchCaptionTracksViaInnertube(videoId);
+    }
+
+    if (tracks.length === 0) {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36' },
+      });
+      const html = await res.text();
+      const match = html.match(/"captionTracks":(\[.*?\])/);
+      if (match?.[1]) {
+        tracks = JSON.parse(match[1]);
+      }
+    }
+
+    if (tracks.length === 0) return [];
     const preferred =
       tracks.find((t) => t.languageCode?.startsWith('en')) ||
       tracks.find((t) => t.languageCode?.startsWith('hi')) ||
       tracks[0];
     if (!preferred?.baseUrl) return [];
 
-    const subRes = await fetch(`${preferred.baseUrl}&fmt=json3`);
+    const cleanBaseUrl = preferred.baseUrl.replace(/\\u0026/g, '&');
+    const subRes = await fetch(`${cleanBaseUrl}&fmt=json3`);
     const subJson = await subRes.json();
     const events: any[] = subJson?.events || [];
     const segments: TranscriptSegment[] = [];

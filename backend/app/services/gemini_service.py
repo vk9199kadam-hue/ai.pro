@@ -8,9 +8,8 @@ from app.core.config import settings
 
 ACTIVE_MODELS = [
     "gemini-2.5-flash",
-    "gemini-3.8-flash",
-    "gemini-3.5-flash",
-    "gemini-3.5-flash-lite"
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
 ]
 
 class GeminiKeyPool:
@@ -53,7 +52,7 @@ class GeminiKeyPool:
                 if k not in self._clients:
                     self._clients[k] = genai.Client(
                         api_key=k,
-                        http_options=types.HttpOptions(timeout=15000),
+                        http_options=types.HttpOptions(timeout=30000),
                     )
             return active_keys
 
