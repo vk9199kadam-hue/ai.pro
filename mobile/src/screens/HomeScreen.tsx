@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, ScrollView } from 'react-native';
-import { analyzeYouTubeLink, getUserCredits, claimAdRewardCredit } from '../services/api';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, ScrollView, Linking } from 'react-native';
+import { analyzeYouTubeLink, getUserCredits, claimAdRewardCredit, getAppUpdates, AppUpdateItem } from '../services/api';
 import {
   isOnDeviceYoutubeAvailable,
   extractTranscriptOnDevice,
@@ -24,9 +24,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId, us
   const [numClips, setNumClips] = useState<number>(3);
   const [loading, setLoading] = useState(false);
   const [credits, setCredits] = useState(5);
+  const [appUpdates, setAppUpdates] = useState<AppUpdateItem[]>([]);
 
   useEffect(() => {
     getUserCredits(userId).then(setCredits).catch(() => setCredits(5));
+    getAppUpdates().then(setAppUpdates).catch(() => setAppUpdates([]));
   }, [userId]);
 
   const handleAnalyze = async () => {
@@ -36,11 +38,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId, us
       return;
     }
 
-    if (credits < 1) {
-      Alert.alert('No Credits Left', 'Watch 1 quick ad to get +2 free clip credits!', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Watch Ad (+2 Credits)', onPress: handleWatchAd }
-      ]);
+    if (credits < numClips) {
+      Alert.alert(
+        'Not Enough Credits',
+        `You need ${numClips} credits to generate ${numClips} clips (your balance: ${credits}). Watch an ad to earn +2 credits!`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Watch Ad (+2 Credits)', onPress: handleWatchAd },
+        ]
+      );
       return;
     }
 
@@ -52,6 +58,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId, us
         transcriptSegments,
         skipServerExtraction: onDevice,
       });
+      if (typeof data.credits_remaining === 'number') {
+        setCredits(data.credits_remaining);
+      }
       if (data.clips && data.clips.length > 0) {
         if (onDevice) {
           // Pre-fetch clips directly on the phone using user's own IP (clip 1 first, rest in background)
@@ -152,10 +161,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onClipsFound, userId, us
               <Text style={styles.primaryButtonText}>AI Finding {numClips} Hooks (~30s)...</Text>
             </View>
           ) : (
-            <Text style={styles.primaryButtonText}>✨ Find {numClips} Viral Moments</Text>
+            <Text style={styles.primaryButtonText}>✨ Generate {numClips} Clips ({numClips} Credits)</Text>
           )}
         </TouchableOpacity>
       </View>
+
+      {/* Live App Updates & News Panel */}
+      {appUpdates.length > 0 && (
+        <View style={styles.updatesCard}>
+          <View style={styles.updatesHeader}>
+            <Text style={styles.updatesBadge}>LIVE UPDATES & NEWS</Text>
+            {appUpdates[0].version_tag ? (
+              <Text style={styles.updatesVersion}>{appUpdates[0].version_tag}</Text>
+            ) : null}
+          </View>
+          <Text style={styles.updatesTitle}>{appUpdates[0].title}</Text>
+          <Text style={styles.updatesMessage}>{appUpdates[0].message}</Text>
+          {appUpdates[0].update_url ? (
+            <TouchableOpacity
+              style={styles.updatesLinkBtn}
+              onPress={() => Linking.openURL(appUpdates[0].update_url!).catch(() => {})}
+            >
+              <Text style={styles.updatesLinkText}>View Update Details →</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
 
       {/* Feature Highlights Pastel Cards */}
       <View style={styles.featureRow}>
@@ -190,6 +221,21 @@ const styles = StyleSheet.create({
   creditText: { color: '#14171F', fontWeight: '800', fontSize: 12 },
   logoutPill: { backgroundColor: '#FFFFFF', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: '#E2E8F0' },
   logoutText: { color: '#64748B', fontWeight: '700', fontSize: 11 },
+  updatesCard: {
+    marginTop: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1.5,
+    borderColor: '#FFE500',
+  },
+  updatesHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  updatesBadge: { fontSize: 10, fontWeight: '800', color: '#B45309', letterSpacing: 0.6 },
+  updatesVersion: { fontSize: 11, fontWeight: '700', color: '#14171F', backgroundColor: '#FFF9D6', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
+  updatesTitle: { fontSize: 14, fontWeight: '800', color: '#14171F' },
+  updatesMessage: { fontSize: 12, color: '#475569', marginTop: 4, lineHeight: 18 },
+  updatesLinkBtn: { marginTop: 8, alignSelf: 'flex-start', backgroundColor: '#FFE500', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  updatesLinkText: { fontSize: 12, fontWeight: '700', color: '#14171F' },
   tagline: { fontSize: 14, color: '#64748B', marginBottom: 20, lineHeight: 20 },
   card: {
     backgroundColor: '#FFFDF0',

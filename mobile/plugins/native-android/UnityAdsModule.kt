@@ -28,6 +28,54 @@ class UnityAdsModule(private val reactContext: ReactApplicationContext) :
         private val mainHandler = Handler(Looper.getMainLooper())
         private val pendingCallbacks = mutableListOf<(Boolean) -> Unit>()
         private var initializing = false
+        private var interstitialReady = false
+        private var interstitialLoading = false
+        private var rewardedReady = false
+        private var rewardedLoading = false
+
+        fun preloadInterstitial() {
+            if (!UnityAds.isInitialized || interstitialReady || interstitialLoading) return
+            interstitialLoading = true
+            UnityAds.load(INTERSTITIAL_PLACEMENT, object : IUnityAdsLoadListener {
+                override fun onUnityAdsAdLoaded(placementId: String) {
+                    interstitialLoading = false
+                    interstitialReady = true
+                    Log.i(TAG, "Interstitial preloaded: $placementId")
+                }
+
+                override fun onUnityAdsFailedToLoad(
+                    placementId: String,
+                    error: UnityAds.UnityAdsLoadError,
+                    message: String
+                ) {
+                    interstitialLoading = false
+                    interstitialReady = false
+                    Log.w(TAG, "Interstitial preload failed: $error - $message")
+                }
+            })
+        }
+
+        fun preloadRewarded() {
+            if (!UnityAds.isInitialized || rewardedReady || rewardedLoading) return
+            rewardedLoading = true
+            UnityAds.load(REWARDED_PLACEMENT, object : IUnityAdsLoadListener {
+                override fun onUnityAdsAdLoaded(placementId: String) {
+                    rewardedLoading = false
+                    rewardedReady = true
+                    Log.i(TAG, "Rewarded preloaded: $placementId")
+                }
+
+                override fun onUnityAdsFailedToLoad(
+                    placementId: String,
+                    error: UnityAds.UnityAdsLoadError,
+                    message: String
+                ) {
+                    rewardedLoading = false
+                    rewardedReady = false
+                    Log.w(TAG, "Rewarded preload failed: $error - $message")
+                }
+            })
+        }
 
         fun ensureInitialized(reactContext: ReactApplicationContext, onReady: (Boolean) -> Unit) {
             mainHandler.post {
@@ -48,6 +96,8 @@ class UnityAdsModule(private val reactContext: ReactApplicationContext) :
                             mainHandler.post {
                                 initializing = false
                                 Log.i(TAG, "Unity Ads initialized (Game ID $GAME_ID)")
+                                preloadInterstitial()
+                                preloadRewarded()
                                 val cbs = pendingCallbacks.toList()
                                 pendingCallbacks.clear()
                                 cbs.forEach { it(true) }
@@ -91,34 +141,47 @@ class UnityAdsModule(private val reactContext: ReactApplicationContext) :
                 }
             }
 
+            fun showLoadedInterstitial() {
+                interstitialReady = false
+                mainHandler.post {
+                    UnityAds.show(
+                        activity,
+                        INTERSTITIAL_PLACEMENT,
+                        UnityAdsShowOptions(),
+                        object : IUnityAdsShowListener {
+                            override fun onUnityAdsShowStart(p0: String) {}
+                            override fun onUnityAdsShowClick(p0: String) {}
+                            override fun onUnityAdsShowComplete(
+                                p0: String,
+                                state: UnityAds.UnityAdsShowCompletionState
+                            ) {
+                                preloadInterstitial()
+                                resolveOnce()
+                            }
+
+                            override fun onUnityAdsShowFailure(
+                                p0: String,
+                                error: UnityAds.UnityAdsShowError,
+                                message: String
+                            ) {
+                                Log.w(TAG, "Interstitial show failed: $error - $message")
+                                preloadInterstitial()
+                                resolveOnce()
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (interstitialReady) {
+                showLoadedInterstitial()
+                return@ensureInitialized
+            }
+
             UnityAds.load(INTERSTITIAL_PLACEMENT, object : IUnityAdsLoadListener {
                 override fun onUnityAdsAdLoaded(placementId: String) {
-                    mainHandler.post {
-                        UnityAds.show(
-                            activity,
-                            placementId,
-                            UnityAdsShowOptions(),
-                            object : IUnityAdsShowListener {
-                                override fun onUnityAdsShowStart(p0: String) {}
-                                override fun onUnityAdsShowClick(p0: String) {}
-                                override fun onUnityAdsShowComplete(
-                                    p0: String,
-                                    state: UnityAds.UnityAdsShowCompletionState
-                                ) {
-                                    resolveOnce()
-                                }
-
-                                override fun onUnityAdsShowFailure(
-                                    p0: String,
-                                    error: UnityAds.UnityAdsShowError,
-                                    message: String
-                                ) {
-                                    Log.w(TAG, "Interstitial show failed: $error - $message")
-                                    resolveOnce()
-                                }
-                            }
-                        )
-                    }
+                    interstitialReady = true
+                    showLoadedInterstitial()
                 }
 
                 override fun onUnityAdsFailedToLoad(

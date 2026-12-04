@@ -43,6 +43,7 @@ export interface AnalyzeResponse {
   video_id?: string;
   total_clips: number;
   clips: ViralClip[];
+  credits_remaining?: number;
 }
 
 export interface RenderManifest {

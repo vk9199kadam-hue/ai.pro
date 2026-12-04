@@ -7,11 +7,12 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.core.security import get_current_user, rate_limit
-from app.database.models import Clip, CreditTransaction, MediaSource, OtpCode, RefreshToken, User, UserCredits
+from app.database.models import AppAnnouncement, Clip, CreditTransaction, MediaSource, OtpCode, RefreshToken, User, UserCredits
 from app.database.session import get_db
 from app.services.gemini_service import key_pool
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
+public_updates_router = APIRouter(prefix="/app", tags=["App Updates"])
 
 DEFAULT_ADMIN_EMAILS = {"vk9199kadam@gmail.com", "ai.promail9199@gmail.com"}
 
@@ -191,3 +192,94 @@ def get_recent_activity(
             for tx, email in txs
         ]
     }
+
+
+class CreateAnnouncementRequest(BaseModel):
+    title: str
+    message: str
+    version_tag: Optional[str] = None
+    update_url: Optional[str] = None
+
+
+@public_updates_router.get("/updates", dependencies=[Depends(rate_limit("app_updates", 60, 60))])
+def get_public_app_updates(db: Session = Depends(get_db)):
+    """Public endpoint returning active AVer app updates and news for the mobile Home screen."""
+    rows = (
+        db.query(AppAnnouncement)
+        .filter(AppAnnouncement.is_active == 1)
+        .order_by(AppAnnouncement.created_at.desc())
+        .limit(5)
+        .all()
+    )
+    return {
+        "updates": [
+            {
+                "id": r.id,
+                "title": r.title,
+                "message": r.message,
+                "version_tag": r.version_tag,
+                "update_url": r.update_url,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.get("/updates", dependencies=[Depends(rate_limit("admin_updates_list", 30, 60))])
+def list_admin_updates(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(AppAnnouncement).order_by(AppAnnouncement.created_at.desc()).limit(20).all()
+    return {
+        "updates": [
+            {
+                "id": r.id,
+                "title": r.title,
+                "message": r.message,
+                "version_tag": r.version_tag,
+                "update_url": r.update_url,
+                "is_active": bool(r.is_active),
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/updates", dependencies=[Depends(rate_limit("admin_updates_create", 20, 60))])
+def create_admin_update(
+    req: CreateAnnouncementRequest,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    title = req.title.strip()
+    message = req.message.strip()
+    if not title or not message:
+        raise HTTPException(status_code=400, detail="Title and message are required.")
+    item = AppAnnouncement(
+        id=str(uuid.uuid4()),
+        title=title[:200],
+        message=message[:1000],
+        version_tag=(req.version_tag or "").strip()[:40] or None,
+        update_url=(req.update_url or "").strip()[:500] or None,
+        is_active=1,
+    )
+    db.add(item)
+    db.commit()
+    return {"ok": True, "id": item.id}
+
+
+@router.delete("/updates/{update_id}")
+def delete_admin_update(
+    update_id: str,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.query(AppAnnouncement).filter(AppAnnouncement.id == update_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Update not found.")
+    db.delete(row)
+    db.commit()
+    return {"ok": True}

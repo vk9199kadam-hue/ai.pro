@@ -3,9 +3,11 @@ import time
 import uuid
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 from app.api.admin import require_admin
 from app.core.security import get_current_user, rate_limit, validate_youtube_url
-from app.database.models import User
+from app.database.models import CreditTransaction, User, UserCredits
+from app.database.session import get_db
 from app.schemas.manifest import AnalyzeRequest, AnalyzeResponse, ViralClip, PrepareClipRequest, RenderManifest, RenderResponse, SocialKit
 from app.services.transcript import extract_video_id, get_transcript, format_transcript_with_timestamps, extract_relative_words
 from app.services.gemini_service import analyze_viral_moments
@@ -51,11 +53,31 @@ def analyze_video(
     request: AnalyzeRequest,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Analyze YouTube video, extract speech transcript,
-    and call Gemini Flash to identify viral hooks and generate Social Media Kit.
+    deduct generation credits, and call Gemini Flash to identify unique non-overlapping viral hooks.
     """
+    credit = db.query(UserCredits).filter(UserCredits.user_id == current_user.user_id).first()
+    if not credit:
+        credit = UserCredits(user_id=current_user.user_id, balance=5)
+        db.add(credit)
+        db.add(CreditTransaction(
+            user_id=current_user.user_id,
+            amount=5,
+            reason="SIGNUP_BONUS",
+            idempotency_key=f"bonus_{current_user.user_id}",
+        ))
+        db.commit()
+        db.refresh(credit)
+
+    if credit.balance < request.num_clips:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Insufficient credits. You need {request.num_clips} credits to generate {request.num_clips} clips (current balance: {credit.balance}).",
+        )
+
     # Run cleanup BEFORE extracting new/cached clips so active clips are never deleted after response
     cleanup_old_media(30)
     clean_url = validate_youtube_url(request.url)
@@ -87,10 +109,18 @@ def analyze_video(
 
     formatted_text = format_transcript_with_timestamps(raw_transcript)
     TRANSCRIPTS_CACHE[video_id] = raw_transcript
+    video_duration_seconds = 0.0
+    if raw_transcript:
+        last_seg = raw_transcript[-1]
+        video_duration_seconds = float(last_seg.get("start", 0.0)) + float(last_seg.get("duration", 0.0))
 
-    # 2. Call Gemini Flash via 5-Key Load Balancer
+    # 2. Call Gemini Flash via Load Balancer
     try:
-        analysis = analyze_viral_moments(formatted_text, num_clips=request.num_clips)
+        analysis = analyze_viral_moments(
+            formatted_text,
+            num_clips=request.num_clips,
+            video_duration_seconds=video_duration_seconds,
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"AI analysis failed: {str(e)}")
 
@@ -120,9 +150,11 @@ def analyze_video(
             raw_tags = [t.strip() for t in raw_tags.split()]
         formatted_tags = " ".join([t if t.startswith("#") else f"#{t}" for t in raw_tags])
 
-        full_text = item.get("full_transcript")
-        if not full_text:
-            full_text = " ".join([w["word"] for w in relative_words]) if relative_words else item.get("key_quote", "")
+        full_text = (
+            " ".join([w["word"] for w in relative_words])
+            if relative_words
+            else (item.get("full_transcript") or item.get("key_quote", ""))
+        )
 
         social_kit = SocialKit(
             viral_title=item.get("hook_title", "Viral Clip"),
@@ -170,11 +202,25 @@ def analyze_video(
         }
         viral_clips.append(clip_obj)
 
+    # Deduct 1 credit per generated unique clip (never charge if 0 clips returned)
+    if len(viral_clips) > 0:
+        deduct_amount = len(viral_clips)
+        credit.balance = max(0, credit.balance - deduct_amount)
+        db.add(CreditTransaction(
+            user_id=current_user.user_id,
+            amount=-deduct_amount,
+            reason="GENERATE_CLIPS",
+            idempotency_key=f"gen_{source_id}",
+        ))
+        db.commit()
+        db.refresh(credit)
+
     return AnalyzeResponse(
         source_id=source_id,
         video_id=video_id,
         total_clips=len(viral_clips),
-        clips=viral_clips
+        clips=viral_clips,
+        credits_remaining=credit.balance,
     )
 
 @router.get("/clips/{clip_file_id}/status")

@@ -47,6 +47,7 @@ class AnalyzeResponse(BaseModel):
     video_id: Optional[str] = None
     total_clips: int
     clips: List[ViralClip]
+    credits_remaining: Optional[int] = None
 
 class PrepareClipRequest(BaseModel):
     clip_id: str

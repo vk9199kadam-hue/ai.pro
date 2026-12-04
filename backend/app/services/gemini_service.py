@@ -151,43 +151,135 @@ class GeminiKeyPool:
 # Global singleton load balancer instance
 key_pool = GeminiKeyPool()
 
-def analyze_viral_moments(transcript_text: str, num_clips: int = 3) -> dict:
+def _format_mmss(seconds: float) -> str:
+    total = max(0, int(round(seconds)))
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+
+
+def _filter_unique_non_overlapping_clips(
+    raw_clips: list,
+    max_clips: int,
+    video_duration_seconds: float = 0.0,
+) -> list:
+    """Enforce strict non-overlap (>= 2s gap), valid duration, and unique content."""
+    candidates = []
+    for item in raw_clips or []:
+        try:
+            start_s = max(0.0, float(item.get("start_time_seconds", 0.0)))
+            end_s = float(item.get("end_time_seconds", 0.0))
+        except (TypeError, ValueError):
+            continue
+        if video_duration_seconds > 0:
+            end_s = min(end_s, float(video_duration_seconds))
+        dur = round(end_s - start_s, 2)
+        if dur < 15.0 or dur > 65.0:
+            continue
+        item["start_time_seconds"] = round(start_s, 2)
+        item["end_time_seconds"] = round(end_s, 2)
+        item["duration_seconds"] = dur
+        item["start_time_formatted"] = _format_mmss(start_s)
+        item["end_time_formatted"] = _format_mmss(end_s)
+        candidates.append(item)
+
+    candidates.sort(key=lambda c: int(c.get("viral_score", 0)), reverse=True)
+
+    selected = []
+    seen_titles = set()
+    min_gap = 2.0
+    for item in candidates:
+        s = item["start_time_seconds"]
+        e = item["end_time_seconds"]
+        title_key = str(item.get("hook_title", "")).strip().lower()
+        if title_key and title_key in seen_titles:
+            continue
+        overlaps = any(
+            not (e + min_gap <= prev["start_time_seconds"] or s >= prev["end_time_seconds"] + min_gap)
+            for prev in selected
+        )
+        if overlaps:
+            continue
+        if title_key:
+            seen_titles.add(title_key)
+        selected.append(item)
+        if len(selected) >= max_clips:
+            break
+
+    for idx, item in enumerate(selected, start=1):
+        item["clip_number"] = idx
+    return selected
+
+
+def analyze_viral_moments(
+    transcript_text: str,
+    num_clips: int = 3,
+    video_duration_seconds: float = 0.0,
+) -> dict:
     """
     Analyzes speech transcript using the round-robin key pool.
     Automatically fails over across keys and models if rate-limited.
     """
-    prompt = f"""
-You are an expert AI viral short-form video editor (like Opus Clip and Klap).
-Analyze this video transcript and identify the top {num_clips} most VIRAL moments suitable for YouTube Shorts, Instagram Reels, and TikTok.
+    duration_str = f"{round(video_duration_seconds, 1)} seconds" if video_duration_seconds > 0 else "Unknown (use transcript end)"
+    prompt = f"""# AVER AI — VIRAL SHORTS EXTRACTION ENGINE
 
-VIRALITY CRITERIA:
-1. 3-Second Hook: Starts with an intriguing question, bold claim, or shocking statement.
-2. Complete Story/Punchline: Does not cut off mid-sentence; has a punchline, emotional climax, or clear conclusion.
-3. Optimal Duration: Each clip MUST be strictly between 25 seconds and 60 seconds.
-4. Viral Potential Score: Score from 1 to 100 based on humor, controversy, curiosity, or value.
+You are AVer AI, an expert short-form video editor, content strategist, and audience-retention analyst. Your job is to extract the strongest independent viral moments from a long-form video for YouTube Shorts, Instagram Reels, and TikTok.
 
-Here is the timestamped transcript:
+## INPUT
+- Requested clips: {num_clips}
+- Source video duration: {duration_str}
+- Timestamped transcript:
 ---
 {transcript_text[:120000]}
 ---
 
-Respond ONLY in valid JSON matching this schema:
+## 1. CLIP SELECTION & STORY ARC
+Extract up to {num_clips} high-retention clips. Prioritize moments with:
+- A bold claim, surprising fact, or controversial opinion
+- Emotional reactions, humor, or relatable personal stories
+- Clear educational insights, step-by-step explanations, or strong Q&A
+- A complete narrative arc: strong opening hook -> engaging middle -> satisfying payoff/conclusion
+
+Do NOT pick a clip just because it has one catchy line if the rest is filler, silence, or [Music] / [Applause].
+
+## 2. STRICT TIMING & NON-OVERLAP RULES
+1. DURATION: Every clip MUST be strictly between 25.0 and 60.0 seconds (end_time_seconds - start_time_seconds).
+2. BOUNDARIES: Start and end on complete spoken sentence boundaries from the transcript. Never cut mid-word or mid-sentence.
+3. SOURCE BOUNDS: Use exact timestamps from the supplied transcript. Never invent timestamps or exceed the source duration.
+4. ZERO OVERLAP: Every clip MUST have a completely separate time range from every other clip. Maintain at least a 2.0-second gap between any two clips. Never merge, overlap, or repeat any part of the video.
+5. ACCURATE MATH: duration_seconds must equal end_time_seconds - start_time_seconds.
+
+## 3. CONTENT UNIQUENESS
+- Every clip must cover a distinct topic, story, or insight.
+- Never repeat the same quote, scene, or overlapping discussion across clips.
+- Sort the final "clips" array from highest viral_score to lowest.
+
+## 4. EXACT SPOKEN-WORD & LANGUAGE FIDELITY (CRITICAL)
+- full_transcript MUST contain ONLY the exact spoken words from the supplied transcript between start_time_seconds and end_time_seconds, in the exact spoken order and original language (English, Hindi, Hinglish, etc.).
+- NEVER paraphrase, translate, summarize, or invent words not present in that interval.
+- key_quote must be the exact spoken opening hook sentence from the start of that clip.
+
+## 5. VIRALITY SCORING (1-100)
+Evaluate honestly on 3-Second Hook Strength, Curiosity & Pacing, and Value / Emotion / Shareability. Never inflate scores just to fill {num_clips}. If fewer than {num_clips} valid non-overlapping clips exist, return fewer clips.
+
+## 6. OUTPUT JSON SCHEMA
+Respond ONLY with valid JSON matching this schema (no markdown fences, no extra text):
 {{
   "clips": [
     {{
       "clip_number": 1,
-      "hook_title": "Catchy headline for the short",
+      "hook_title": "Short punchy 4-7 word headline",
       "start_time_seconds": 120.0,
       "end_time_seconds": 165.0,
       "start_time_formatted": "02:00",
       "end_time_formatted": "02:45",
       "duration_seconds": 45.0,
       "viral_score": 95,
-      "virality_reason": "Why this moment will get high views/shares",
-      "key_quote": "The exact hook quote that grabs attention",
-      "social_caption": "Engaging 2-sentence description for Instagram Reels / YouTube Shorts with a strong call-to-action",
+      "virality_reason": "One sentence explaining the clip's retention potential.",
+      "key_quote": "Exact spoken opening hook quote.",
+      "social_caption": "Two engaging sentences with a strong call-to-action.",
       "hashtags": ["#ViralShorts", "#Reels", "#Trending", "#TopicTag1", "#TopicTag2"],
-      "full_transcript": "The complete spoken text during this clip segment"
+      "full_transcript": "Exact verbatim spoken transcript from the selected interval."
     }}
   ]
 }}
@@ -213,8 +305,13 @@ Respond ONLY in valid JSON matching this schema:
                     )
                 )
                 parsed = json.loads(response.text)
+                filtered = _filter_unique_non_overlapping_clips(
+                    parsed.get("clips", []),
+                    max_clips=num_clips,
+                    video_duration_seconds=video_duration_seconds,
+                )
                 key_pool.report_success(masked_key)
-                return parsed
+                return {"clips": filtered}
 
             except Exception as e:
                 err_str = str(e).lower()

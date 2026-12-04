@@ -236,4 +236,18 @@ export const authDeleteAccount = async (): Promise<void> => {
   await apiClient.delete('/auth/account');
 };
 
+export interface AppUpdateItem {
+  id: string;
+  title: string;
+  message: string;
+  version_tag?: string | null;
+  update_url?: string | null;
+  created_at?: string | null;
+}
+
+export const getAppUpdates = async (): Promise<AppUpdateItem[]> => {
+  const res = await apiClient.get<{ updates: AppUpdateItem[] }>('/app/updates');
+  return res.data.updates || [];
+};
+
 

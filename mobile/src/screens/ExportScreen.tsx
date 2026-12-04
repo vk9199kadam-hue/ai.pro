@@ -6,7 +6,6 @@ import { RenderManifest, ViralClip } from '../types';
 import { renderVideoOnDevice } from '../services/nativeRenderer';
 import { showInterstitialAd } from '../services/admob';
 import { saveExportedVideo } from '../services/storage';
-import { deductExportCredit } from '../services/api';
 
 interface ExportScreenProps {
   manifest: RenderManifest;
@@ -53,9 +52,6 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({ manifest, clip, user
             }
           }
         }
-
-        // 4. Deduct 1 credit for this completed export
-        deductExportCredit(userId, manifest.clip_id).catch(() => {});
 
         if (isMounted) {
           setOutputPath(result.outputPath);

@@ -92,3 +92,14 @@ class DeviceExport(Base):
     render_status = Column(String(20), default="STARTED")  # 'STARTED', 'COMPLETED', 'FAILED'
     created_at = Column(DateTime, default=datetime.utcnow)
 
+
+class AppAnnouncement(Base):
+    __tablename__ = "app_announcements"
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    title = Column(String(200), nullable=False)
+    message = Column(String(1000), nullable=False)
+    version_tag = Column(String(40), nullable=True)
+    update_url = Column(String(500), nullable=True)
+    is_active = Column(Integer, default=1)
+    created_at = Column(DateTime, default=datetime.utcnow)
+

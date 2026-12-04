@@ -78,8 +78,18 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     }
   }, [streamUrl, player]);
 
-  // Initial words from transcript
+  // Initial words from backend real transcript timestamps (fallback to even split only if missing)
   const initialWords: CaptionWord[] = useMemo(() => {
+    if (clip.words && clip.words.length > 0) {
+      return clip.words.map((w, idx) => ({
+        id: `w_${idx}`,
+        word: w.word,
+        start: Number(Math.max(0, w.start).toFixed(2)),
+        end: Number(Math.max(w.start + 0.08, w.end).toFixed(2)),
+        isDeleted: false,
+      }));
+    }
+
     const rawText = clip.social_kit?.full_transcript || clip.key_quote || 'Viral short clip';
     const wordsList = rawText.split(/\s+/).filter(Boolean);
     const duration = clip.duration_seconds || 45;

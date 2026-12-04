@@ -90,16 +90,24 @@ class VideoRendererModule(private val reactContext: ReactApplicationContext) :
             val logoUri = manifest.optString("logo_uri", "")
             val logoBitmap = loadLogoBitmap(logoUri)
 
-            // Parse words array & normalize relative to trim_start
+            // Parse words array; avoid double-subtracting trimStartSec when words are already 0.0-relative
             val wordsList = mutableListOf<WordItem>()
             val wordsArr = manifest.optJSONArray("words") ?: JSONArray()
             val effectiveDuration = if (trimEndSec > trimStartSec) (trimEndSec - trimStartSec) else 60.0
+            var maxRawEnd = 0.0
+            for (i in 0 until wordsArr.length()) {
+                val wObj = wordsArr.optJSONObject(i) ?: continue
+                maxRawEnd = max(maxRawEnd, wObj.optDouble("end", 0.0))
+            }
+            val wordsAlreadyRelative = trimStartSec <= 0.0 || maxRawEnd <= (effectiveDuration + 2.5)
+            val offsetSec = if (wordsAlreadyRelative) 0.0 else trimStartSec
+
             for (i in 0 until wordsArr.length()) {
                 val wObj = wordsArr.optJSONObject(i) ?: continue
                 val cleanWord = stripEmojis(wObj.optString("word", "")).trim()
                 if (cleanWord.isEmpty()) continue
-                val relStart = max(0.0, wObj.optDouble("start", 0.0) - trimStartSec)
-                val relEnd = max(0.0, wObj.optDouble("end", 0.0) - trimStartSec)
+                val relStart = max(0.0, wObj.optDouble("start", 0.0) - offsetSec)
+                val relEnd = max(0.0, wObj.optDouble("end", 0.0) - offsetSec)
                 if (relEnd > relStart && relStart < effectiveDuration) {
                     wordsList.add(WordItem(cleanWord, relStart, min(relEnd, effectiveDuration)))
                 }
