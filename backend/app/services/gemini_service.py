@@ -173,8 +173,10 @@ def _filter_unique_non_overlapping_clips(
             continue
         if video_duration_seconds > 0:
             end_s = min(end_s, float(video_duration_seconds))
+        if end_s - start_s > 60.0:
+            end_s = start_s + 60.0
         dur = round(end_s - start_s, 2)
-        if dur < 15.0 or dur > 65.0:
+        if dur < 12.0:
             continue
         item["start_time_seconds"] = round(start_s, 2)
         item["end_time_seconds"] = round(end_s, 2)
@@ -234,16 +236,14 @@ You are AVer AI, an expert short-form video editor, content strategist, and audi
 ---
 
 ## 1. CLIP SELECTION & STORY ARC
-Extract up to {num_clips} high-retention clips. Prioritize moments with:
+Extract ALL {num_clips} distinct, high-retention clips (return the full {num_clips} clips whenever the video is long enough to fit them). Prioritize moments with:
 - A bold claim, surprising fact, or controversial opinion
 - Emotional reactions, humor, or relatable personal stories
 - Clear educational insights, step-by-step explanations, or strong Q&A
 - A complete narrative arc: strong opening hook -> engaging middle -> satisfying payoff/conclusion
 
-Do NOT pick a clip just because it has one catchy line if the rest is filler, silence, or [Music] / [Applause].
-
 ## 2. STRICT TIMING & NON-OVERLAP RULES
-1. DURATION: Every clip MUST be strictly between 25.0 and 60.0 seconds (end_time_seconds - start_time_seconds).
+1. DURATION: Every clip should be 20.0 to 60.0 seconds (or 15.0 to 45.0 seconds if the source video is under 3 minutes).
 2. BOUNDARIES: Start and end on complete spoken sentence boundaries from the transcript. Never cut mid-word or mid-sentence.
 3. SOURCE BOUNDS: Use exact timestamps from the supplied transcript. Never invent timestamps or exceed the source duration.
 4. ZERO OVERLAP: Every clip MUST have a completely separate time range from every other clip. Maintain at least a 2.0-second gap between any two clips. Never merge, overlap, or repeat any part of the video.
@@ -260,7 +260,7 @@ Do NOT pick a clip just because it has one catchy line if the rest is filler, si
 - key_quote must be the exact spoken opening hook sentence from the start of that clip.
 
 ## 5. VIRALITY SCORING (1-100)
-Evaluate honestly on 3-Second Hook Strength, Curiosity & Pacing, and Value / Emotion / Shareability. Never inflate scores just to fill {num_clips}. If fewer than {num_clips} valid non-overlapping clips exist, return fewer clips.
+Evaluate honestly on 3-Second Hook Strength, Curiosity & Pacing, and Value / Emotion / Shareability. Always aim to return all {num_clips} distinct non-overlapping clips ranked from best to good.
 
 ## 6. OUTPUT JSON SCHEMA
 Respond ONLY with valid JSON matching this schema (no markdown fences, no extra text):
@@ -305,11 +305,13 @@ Respond ONLY with valid JSON matching this schema (no markdown fences, no extra 
                     )
                 )
                 parsed = json.loads(response.text)
+                raw_list = parsed.get("clips", [])
                 filtered = _filter_unique_non_overlapping_clips(
-                    parsed.get("clips", []),
+                    raw_list,
                     max_clips=num_clips,
                     video_duration_seconds=video_duration_seconds,
                 )
+                print(f"[Gemini] requested={num_clips} raw={len(raw_list)} filtered={len(filtered)} dur={round(video_duration_seconds, 1)}s")
                 key_pool.report_success(masked_key)
                 return {"clips": filtered}
 
