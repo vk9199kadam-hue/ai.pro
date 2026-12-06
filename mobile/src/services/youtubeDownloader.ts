@@ -38,19 +38,28 @@ function extractYoutubeVideoId(url: string): string | null {
 
 async function fetchCaptionTracksViaInnertube(videoId: string): Promise<Array<{ baseUrl: string; languageCode?: string }>> {
   try {
-    const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    const watchRes = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    const html = await watchRes.text();
+    const keyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+    if (!keyMatch?.[1]) return [];
+
+    const res = await fetch(`https://www.youtube.com/youtubei/v1/player?key=${keyMatch[1]}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': 'com.google.android.youtube/19.29.37 (Linux; U; Android 13) gzip',
+        'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
       },
       body: JSON.stringify({
         videoId,
         context: {
           client: {
             clientName: 'ANDROID',
-            clientVersion: '19.29.37',
-            androidSdkVersion: 33,
+            clientVersion: '20.10.38',
             hl: 'en',
             gl: 'US',
           },
@@ -63,6 +72,46 @@ async function fetchCaptionTracksViaInnertube(videoId: string): Promise<Array<{ 
   } catch {
     return [];
   }
+}
+
+function decodeXmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'");
+}
+
+function parseTimedTextXml(xml: string): TranscriptSegment[] {
+  const segments: TranscriptSegment[] = [];
+  // Format 3: <p t="1234" d="567">...text or <s>...</s>...</p>
+  const pRegex = /<p\b[^>]*\bt="(\d+)"[^>]*\bd="(\d+)"[^>]*>([\s\S]*?)<\/p>/g;
+  let m: RegExpExecArray | null;
+  while ((m = pRegex.exec(xml)) !== null) {
+    const text = decodeXmlEntities(m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    if (!text || text === '[Music]' || text === '[Applause]') continue;
+    segments.push({
+      text,
+      start: Number(m[1]) / 1000,
+      duration: Math.max(0.5, Number(m[2]) / 1000),
+    });
+  }
+  if (segments.length > 0) return segments;
+
+  // Fallback format: <text start="1.23" dur="4.56">...</text>
+  const tRegex = /<text\b[^>]*\bstart="([\d.]+)"(?:\s+dur="([\d.]+)")?[^>]*>([\s\S]*?)<\/text>/g;
+  while ((m = tRegex.exec(xml)) !== null) {
+    const text = decodeXmlEntities(m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    if (!text || text === '[Music]' || text === '[Applause]') continue;
+    segments.push({
+      text,
+      start: Number(m[1]),
+      duration: Math.max(0.5, Number(m[2] || '3.0')),
+    });
+  }
+  return segments;
 }
 
 async function extractTranscriptInJs(url: string): Promise<TranscriptSegment[]> {
@@ -92,21 +141,32 @@ async function extractTranscriptInJs(url: string): Promise<TranscriptSegment[]> 
     if (!preferred?.baseUrl) return [];
 
     const cleanBaseUrl = preferred.baseUrl.replace(/\\u0026/g, '&');
-    const subRes = await fetch(`${cleanBaseUrl}&fmt=json3`);
-    const subJson = await subRes.json();
-    const events: any[] = subJson?.events || [];
-    const segments: TranscriptSegment[] = [];
-    for (const ev of events) {
-      if (!Array.isArray(ev.segs)) continue;
-      const text = ev.segs.map((s: any) => s.utf8 || '').join('').replace(/\n/g, ' ').trim();
-      if (!text || text === '[Music]' || text === '[Applause]') continue;
-      segments.push({
-        text,
-        start: (ev.tStartMs || 0) / 1000,
-        duration: Math.max(0.5, (ev.dDurationMs || 3000) / 1000),
-      });
+    try {
+      const subRes = await fetch(`${cleanBaseUrl}&fmt=json3`);
+      const rawJson = await subRes.text();
+      if (rawJson.trim().startsWith('{')) {
+        const subJson = JSON.parse(rawJson);
+        const events: any[] = subJson?.events || [];
+        const segments: TranscriptSegment[] = [];
+        for (const ev of events) {
+          if (!Array.isArray(ev.segs)) continue;
+          const text = ev.segs.map((s: any) => s.utf8 || '').join('').replace(/\n/g, ' ').trim();
+          if (!text || text === '[Music]' || text === '[Applause]') continue;
+          segments.push({
+            text,
+            start: (ev.tStartMs || 0) / 1000,
+            duration: Math.max(0.5, (ev.dDurationMs || 3000) / 1000),
+          });
+        }
+        if (segments.length > 0) return segments;
+      }
+    } catch {
+      // Fall through to XML timedtext fetch
     }
-    return segments;
+
+    const xmlRes = await fetch(cleanBaseUrl);
+    const xmlText = await xmlRes.text();
+    return parseTimedTextXml(xmlText);
   } catch (err: any) {
     console.warn('[YoutubeDownloader] JS transcript fallback failed:', err?.message || err);
     return [];
