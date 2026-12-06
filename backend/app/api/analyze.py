@@ -96,7 +96,7 @@ def analyze_video(
         ]
         print(f"[Analyze] video={video_id} transcript_source=client segments={len(raw_transcript)}")
     else:
-        raw_transcript = get_transcript(video_id)
+        raw_transcript = get_transcript(video_id) or []
         print(f"[Analyze] video={video_id} transcript_source=server segments={len(raw_transcript)}")
 
     if not raw_transcript:
