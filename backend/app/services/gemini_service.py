@@ -1,4 +1,5 @@
 import json
+import random
 import time
 import threading
 from typing import List, Dict, Any, Tuple, Optional
@@ -212,30 +213,106 @@ def _filter_unique_non_overlapping_clips(
     return selected
 
 
+def _split_transcript_chunks(transcript_text: str, max_chars: int = 48000, max_chunks: int = 3) -> List[str]:
+    """Split long transcripts along line boundaries while preserving [MM:SS] timestamps."""
+    if len(transcript_text) <= max_chars:
+        return [transcript_text]
+    chunks: List[str] = []
+    current_lines: List[str] = []
+    current_len = 0
+    for line in transcript_text.splitlines():
+        line_len = len(line) + 1
+        if current_lines and current_len + line_len > max_chars:
+            chunks.append("\n".join(current_lines))
+            if len(chunks) >= max_chunks:
+                return chunks
+            current_lines = [line]
+            current_len = line_len
+        else:
+            current_lines.append(line)
+            current_len += line_len
+    if current_lines and len(chunks) < max_chunks:
+        chunks.append("\n".join(current_lines))
+    return chunks or [transcript_text[:max_chars]]
+
+
+def _call_gemini_single(prompt: str) -> dict:
+    """Execute one Gemini JSON generation call across healthy keys & models with jitter backoff."""
+    active_keys = settings.GEMINI_API_KEYS
+    max_key_attempts = max(1, len(active_keys))
+
+    for attempt in range(max_key_attempts):
+        client, masked_key = key_pool.get_next_client()
+
+        for model_name in ACTIVE_MODELS:
+            if (masked_key, model_name) in key_pool._unsupported_models:
+                continue
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.3,
+                    ),
+                )
+                parsed = json.loads(response.text)
+                key_pool.report_success(masked_key)
+                return parsed
+            except Exception as e:
+                err_str = str(e).lower()
+                if "401" in err_str or "unauthenticated" in err_str or "api key not valid" in err_str:
+                    print(f"Key {masked_key} invalid (401). Quarantining for 1h and rotating...")
+                    key_pool.report_rate_limit(masked_key, cooldown_seconds=3600)
+                    break
+                elif "404" in err_str or "not_found" in err_str:
+                    key_pool._unsupported_models.add((masked_key, model_name))
+                    continue
+                elif "429" in err_str or "resource_exhausted" in err_str or "quota" in err_str:
+                    print(f"Key {masked_key} rate-limited on {model_name}. Cooldown 60s & rotating...")
+                    key_pool.report_rate_limit(masked_key, cooldown_seconds=60)
+                    break
+                elif "503" in err_str or "504" in err_str or "unavailable" in err_str or "deadline" in err_str or "timeout" in err_str:
+                    backoff = min(2.5, 0.4 * (2 ** min(attempt, 3))) + random.uniform(0.05, 0.45)
+                    print(f"Transient error on {model_name}/{masked_key}: {e}. Backing off {backoff:.2f}s...")
+                    time.sleep(backoff)
+                    continue
+                else:
+                    print(f"Model {model_name} on key {masked_key} error: {e}. Trying next model...")
+                    continue
+
+    raise RuntimeError("All Gemini API keys and models in the load balancer pool failed.")
+
+
 def analyze_viral_moments(
     transcript_text: str,
     num_clips: int = 3,
     video_duration_seconds: float = 0.0,
 ) -> dict:
     """
-    Analyzes speech transcript using the round-robin key pool.
-    Automatically fails over across keys and models if rate-limited.
+    Analyzes speech transcript using chunking (for long videos) + round-robin key pool.
+    Automatically fails over across keys and models if rate-limited or overloaded.
     """
     duration_str = f"{round(video_duration_seconds, 1)} seconds" if video_duration_seconds > 0 else "Unknown (use transcript end)"
-    prompt = f"""# AVER AI — VIRAL SHORTS EXTRACTION ENGINE
+    chunks = _split_transcript_chunks(transcript_text)
+    all_raw_clips: list = []
+
+    for chunk_idx, chunk_text in enumerate(chunks):
+        chunk_req = num_clips if len(chunks) == 1 else max(2, (num_clips + len(chunks) - 1) // len(chunks) + 1)
+        prompt = f"""# AVER AI — VIRAL SHORTS EXTRACTION ENGINE
 
 You are AVer AI, an expert short-form video editor, content strategist, and audience-retention analyst. Your job is to extract the strongest independent viral moments from a long-form video for YouTube Shorts, Instagram Reels, and TikTok.
 
 ## INPUT
-- Requested clips: {num_clips}
+- Requested clips: {chunk_req}
 - Source video duration: {duration_str}
-- Timestamped transcript:
+- Timestamped transcript (part {chunk_idx + 1}/{len(chunks)}):
 ---
-{transcript_text[:120000]}
+{chunk_text}
 ---
 
 ## 1. CLIP SELECTION & STORY ARC
-Extract ALL {num_clips} distinct, high-retention clips (return the full {num_clips} clips whenever the video is long enough to fit them). Prioritize moments with:
+Extract ALL {chunk_req} distinct, high-retention clips (return the full {chunk_req} clips whenever the video is long enough to fit them). Prioritize moments with:
 - A bold claim, surprising fact, or controversial opinion
 - Emotional reactions, humor, or relatable personal stories
 - Clear educational insights, step-by-step explanations, or strong Q&A
@@ -259,7 +336,7 @@ Extract ALL {num_clips} distinct, high-retention clips (return the full {num_cli
 - key_quote must be the exact spoken opening hook sentence from the start of that clip.
 
 ## 5. VIRALITY SCORING (1-100)
-Evaluate honestly on 3-Second Hook Strength, Curiosity & Pacing, and Value / Emotion / Shareability. Always aim to return all {num_clips} distinct non-overlapping clips ranked from best to good.
+Evaluate honestly on 3-Second Hook Strength, Curiosity & Pacing, and Value / Emotion / Shareability. Always aim to return all {chunk_req} distinct non-overlapping clips ranked from best to good.
 
 ## 6. OUTPUT JSON SCHEMA
 Respond ONLY with valid JSON matching this schema (no markdown fences, no extra text):
@@ -283,55 +360,13 @@ Respond ONLY with valid JSON matching this schema (no markdown fences, no extra 
   ]
 }}
 """
-    active_keys = settings.GEMINI_API_KEYS
-    max_key_attempts = max(1, len(active_keys))
+        parsed = _call_gemini_single(prompt)
+        all_raw_clips.extend(parsed.get("clips", []))
 
-    # Outer loop: Try keys in the load balancer pool
-    for attempt in range(max_key_attempts):
-        client, masked_key = key_pool.get_next_client()
-        
-        # Inner loop: Try active flash models on this key
-        for model_name in ACTIVE_MODELS:
-            if (masked_key, model_name) in key_pool._unsupported_models:
-                continue
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.3
-                    )
-                )
-                parsed = json.loads(response.text)
-                raw_list = parsed.get("clips", [])
-                filtered = _filter_unique_non_overlapping_clips(
-                    raw_list,
-                    max_clips=num_clips,
-                    video_duration_seconds=video_duration_seconds,
-                )
-                print(f"[Gemini] requested={num_clips} raw={len(raw_list)} filtered={len(filtered)} dur={round(video_duration_seconds, 1)}s")
-                key_pool.report_success(masked_key)
-                return {"clips": filtered}
-
-            except Exception as e:
-                err_str = str(e).lower()
-                # If key is invalid / revoked (401), quarantine immediately and move to next key
-                if "401" in err_str or "unauthenticated" in err_str or "api key not valid" in err_str:
-                    print(f"Key {masked_key} invalid (401). Quarantining for 1h and rotating to next key...")
-                    key_pool.report_rate_limit(masked_key, cooldown_seconds=3600)
-                    break
-                # Remember 404 unsupported models for this key so we never waste time retrying them
-                elif "404" in err_str or "not_found" in err_str:
-                    key_pool._unsupported_models.add((masked_key, model_name))
-                    continue
-                # If Google returns 429 / resource exhausted / rate limit
-                elif "429" in err_str or "resource_exhausted" in err_str or "quota" in err_str:
-                    print(f"Key {masked_key} rate-limited on {model_name}. Marking cooldown and rotating to next key...")
-                    key_pool.report_rate_limit(masked_key, cooldown_seconds=60)
-                    break # Break out of inner model loop to try the next key immediately!
-                else:
-                    print(f"Model {model_name} on key {masked_key} error: {e}. Trying next model...")
-                    continue
-
-    raise RuntimeError("All Gemini API keys and models in the load balancer pool failed.")
+    filtered = _filter_unique_non_overlapping_clips(
+        all_raw_clips,
+        max_clips=num_clips,
+        video_duration_seconds=video_duration_seconds,
+    )
+    print(f"[Gemini] requested={num_clips} chunks={len(chunks)} raw={len(all_raw_clips)} filtered={len(filtered)} dur={round(video_duration_seconds, 1)}s")
+    return {"clips": filtered}

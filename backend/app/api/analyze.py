@@ -9,7 +9,7 @@ from app.core.security import get_current_user, rate_limit, validate_youtube_url
 from app.database.models import CreditTransaction, User, UserCredits
 from app.database.session import get_db
 from app.schemas.manifest import AnalyzeRequest, AnalyzeResponse, ViralClip, PrepareClipRequest, RenderManifest, RenderResponse, SocialKit
-from app.services.transcript import extract_video_id, get_transcript, format_transcript_with_timestamps, extract_relative_words
+from app.services.transcript import extract_video_id, get_transcript_with_status, format_transcript_with_timestamps, extract_relative_words
 from app.services.gemini_service import analyze_viral_moments
 from app.services.clip_extractor import (
     extract_clip_section,
@@ -89,6 +89,7 @@ def analyze_video(
     stream_future = None if request.skip_server_extraction else CLIP_EXECUTOR.submit(resolve_youtube_streams, clean_url)
 
     # 1. Use client-extracted transcript when provided (bypasses datacenter IP blocks), else fetch on server
+    transcript_status = "OK"
     if request.transcript_segments and len(request.transcript_segments) > 0:
         raw_transcript = [
             {"text": seg.text, "start": seg.start, "duration": seg.duration}
@@ -96,13 +97,19 @@ def analyze_video(
         ]
         print(f"[Analyze] video={video_id} transcript_source=client segments={len(raw_transcript)}")
     else:
-        raw_transcript = get_transcript(video_id) or []
-        print(f"[Analyze] video={video_id} transcript_source=server segments={len(raw_transcript)}")
+        raw_transcript, transcript_status = get_transcript_with_status(video_id)
+        raw_transcript = raw_transcript or []
+        print(f"[Analyze] video={video_id} transcript_source=server status={transcript_status} segments={len(raw_transcript)}")
 
     if not raw_transcript:
+        if transcript_status == "NO_CAPTIONS":
+            raise HTTPException(
+                status_code=422,
+                detail="This video has no captions (CC). Please choose a YouTube video with CC enabled.",
+            )
         raise HTTPException(
             status_code=422,
-            detail="Could not extract captions/subtitles for this video. Please try a YouTube video with captions (CC) enabled.",
+            detail="Could not extract captions from YouTube on your network or server. Please try again or try another video with CC.",
         )
 
     formatted_text = format_transcript_with_timestamps(raw_transcript)

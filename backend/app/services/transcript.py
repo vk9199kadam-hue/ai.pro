@@ -2,8 +2,9 @@ import os
 import random
 import re
 from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api._errors import IpBlocked, NoTranscriptFound, RequestBlocked, TranscriptsDisabled
 from youtube_transcript_api.proxies import GenericProxyConfig
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 
 
 def _build_transcript_api() -> YouTubeTranscriptApi:
@@ -30,22 +31,56 @@ def extract_video_id(url: str) -> str:
             return match.group(1)
     return url if len(url) == 11 else ""
 
-def get_transcript(video_id: str) -> Optional[List[Dict[str, Any]]]:
-    """Fetch timestamped transcript from YouTube."""
+def get_transcript_with_status(video_id: str) -> Tuple[Optional[List[Dict[str, Any]]], str]:
+    """
+    Fetch timestamped transcript from YouTube and classify failures:
+    returns (segments, status) where status is 'OK', 'NO_CAPTIONS', 'BLOCKED', or 'ERROR'.
+    """
     try:
         api = _build_transcript_api()
         transcript = api.fetch(video_id, languages=['en', 'en-US', 'hi', 'hi-Latn'])
         data = transcript.to_raw_data() if hasattr(transcript, 'to_raw_data') else list(transcript)
-        return data
-    except Exception:
+        return (data, "OK") if data else (None, "NO_CAPTIONS")
+    except (TranscriptsDisabled, NoTranscriptFound):
+        # Try any available language before concluding NO_CAPTIONS
         try:
             api = _build_transcript_api()
             transcript_list = api.list(video_id)
             transcript = next(iter(transcript_list))
             data = transcript.fetch()
-            return data.to_raw_data() if hasattr(data, 'to_raw_data') else list(data)
+            raw = data.to_raw_data() if hasattr(data, 'to_raw_data') else list(data)
+            return (raw, "OK") if raw else (None, "NO_CAPTIONS")
+        except (TranscriptsDisabled, NoTranscriptFound, StopIteration):
+            return None, "NO_CAPTIONS"
+        except (RequestBlocked, IpBlocked):
+            return None, "BLOCKED"
         except Exception:
-            return None
+            return None, "NO_CAPTIONS"
+    except (RequestBlocked, IpBlocked):
+        return None, "BLOCKED"
+    except Exception as exc:
+        msg = str(exc).lower()
+        if "block" in msg or "429" in msg or "login" in msg:
+            return None, "BLOCKED"
+        try:
+            api = _build_transcript_api()
+            transcript_list = api.list(video_id)
+            transcript = next(iter(transcript_list))
+            data = transcript.fetch()
+            raw = data.to_raw_data() if hasattr(data, 'to_raw_data') else list(data)
+            return (raw, "OK") if raw else (None, "ERROR")
+        except (RequestBlocked, IpBlocked):
+            return None, "BLOCKED"
+        except (TranscriptsDisabled, NoTranscriptFound, StopIteration):
+            return None, "NO_CAPTIONS"
+        except Exception:
+            return None, "ERROR"
+
+
+def get_transcript(video_id: str) -> Optional[List[Dict[str, Any]]]:
+    """Fetch timestamped transcript from YouTube."""
+    data, _status = get_transcript_with_status(video_id)
+    return data
 
 def format_transcript_with_timestamps(raw_data: List[Dict[str, Any]]) -> str:
     """Format transcript lines for Gemini context."""

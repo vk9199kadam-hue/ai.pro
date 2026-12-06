@@ -36,42 +36,92 @@ function extractYoutubeVideoId(url: string): string | null {
   return m?.[1] || null;
 }
 
-async function fetchCaptionTracksViaInnertube(videoId: string): Promise<Array<{ baseUrl: string; languageCode?: string }>> {
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const watchRes = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
-        'Accept-Language': 'en-US,en;q=0.9',
-      },
-    });
-    const html = await watchRes.text();
-    const keyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
-    if (!keyMatch?.[1]) return [];
-
-    const res = await fetch(`https://www.youtube.com/youtubei/v1/player?key=${keyMatch[1]}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
-      },
-      body: JSON.stringify({
-        videoId,
-        context: {
-          client: {
-            clientName: 'ANDROID',
-            clientVersion: '20.10.38',
-            hl: 'en',
-            gl: 'US',
-          },
-        },
-      }),
-    });
-    const data = await res.json();
-    const tracks = data?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
-    return Array.isArray(tracks) ? tracks : [];
-  } catch {
-    return [];
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+interface InnertubeTrack {
+  baseUrl: string;
+  languageCode?: string;
+  userAgent?: string;
+}
+
+const INNERTUBE_CLIENTS = [
+  {
+    name: 'ANDROID',
+    userAgent: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
+    context: { clientName: 'ANDROID', clientVersion: '20.10.38', hl: 'en', gl: 'US' },
+  },
+  {
+    name: 'IOS',
+    userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_1 like Mac OS X)',
+    context: { clientName: 'IOS', clientVersion: '20.10.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', hl: 'en', gl: 'US' },
+  },
+];
+
+async function fetchCaptionTracksViaInnertube(videoId: string): Promise<{ tracks: InnertubeTrack[]; html: string }> {
+  let html = '';
+  try {
+    const watchRes = await fetchWithTimeout(
+      `https://www.youtube.com/watch?v=${videoId}`,
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+          Cookie: 'SOCS=CAI',
+        },
+      },
+      9000
+    );
+    html = await watchRes.text();
+  } catch (err: any) {
+    console.warn('[YoutubeDownloader] Watch page fetch failed:', err?.message || err);
+    return { tracks: [], html: '' };
+  }
+
+  const keyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+  if (!keyMatch?.[1]) return { tracks: [], html };
+
+  for (const clientCfg of INNERTUBE_CLIENTS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetchWithTimeout(
+          `https://www.youtube.com/youtubei/v1/player?key=${keyMatch[1]}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': clientCfg.userAgent,
+            },
+            body: JSON.stringify({
+              videoId,
+              context: { client: clientCfg.context },
+            }),
+          },
+          8000
+        );
+        const data = await res.json();
+        const tracks = data?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+        if (Array.isArray(tracks) && tracks.length > 0) {
+          console.log(`[YoutubeDownloader] Captions via ${clientCfg.name}: ${tracks.length} tracks`);
+          return {
+            tracks: tracks.map((t: any) => ({ ...t, userAgent: clientCfg.userAgent })),
+            html,
+          };
+        }
+        break; // No tracks for this client; try next client
+      } catch (err: any) {
+        console.warn(`[YoutubeDownloader] ${clientCfg.name} attempt ${attempt + 1} failed:`, err?.message || err);
+      }
+    }
+  }
+  return { tracks: [], html };
 }
 
 function decodeXmlEntities(str: string): string {
@@ -116,17 +166,30 @@ function parseTimedTextXml(xml: string): TranscriptSegment[] {
 
 async function extractTranscriptInJs(url: string): Promise<TranscriptSegment[]> {
   try {
-    let tracks: Array<{ baseUrl: string; languageCode?: string }> = [];
+    let tracks: InnertubeTrack[] = [];
+    let watchHtml = '';
     const videoId = extractYoutubeVideoId(url);
     if (videoId) {
-      tracks = await fetchCaptionTracksViaInnertube(videoId);
+      const result = await fetchCaptionTracksViaInnertube(videoId);
+      tracks = result.tracks;
+      watchHtml = result.html;
     }
 
     if (tracks.length === 0) {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36' },
-      });
-      const html = await res.text();
+      let html = watchHtml;
+      if (!html) {
+        const res = await fetchWithTimeout(
+          url,
+          {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
+              Cookie: 'SOCS=CAI',
+            },
+          },
+          8000
+        );
+        html = await res.text();
+      }
       const match = html.match(/"captionTracks":(\[.*?\])/);
       if (match?.[1]) {
         tracks = JSON.parse(match[1]);
@@ -142,10 +205,10 @@ async function extractTranscriptInJs(url: string): Promise<TranscriptSegment[]> 
 
     const cleanBaseUrl = preferred.baseUrl.replace(/\\u0026/g, '&');
     const ytHeaders = {
-      'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
+      'User-Agent': preferred.userAgent || 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
     };
     try {
-      const subRes = await fetch(`${cleanBaseUrl}&fmt=json3`, { headers: ytHeaders });
+      const subRes = await fetchWithTimeout(`${cleanBaseUrl}&fmt=json3`, { headers: ytHeaders }, 8000);
       const rawJson = await subRes.text();
       if (rawJson.trim().startsWith('{')) {
         const subJson = JSON.parse(rawJson);
@@ -167,7 +230,7 @@ async function extractTranscriptInJs(url: string): Promise<TranscriptSegment[]> 
       // Fall through to XML timedtext fetch
     }
 
-    const xmlRes = await fetch(cleanBaseUrl, { headers: ytHeaders });
+    const xmlRes = await fetchWithTimeout(cleanBaseUrl, { headers: ytHeaders }, 8000);
     const xmlText = await xmlRes.text();
     return parseTimedTextXml(xmlText);
   } catch (err: any) {

@@ -44,3 +44,7 @@ backend/media/
 .DS_Store
 Thumbs.db
 
+# Local backups & downloaded APKs
+oracle-backup/
+aver-apk/
+
