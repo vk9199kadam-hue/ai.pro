@@ -141,8 +141,11 @@ async function extractTranscriptInJs(url: string): Promise<TranscriptSegment[]> 
     if (!preferred?.baseUrl) return [];
 
     const cleanBaseUrl = preferred.baseUrl.replace(/\\u0026/g, '&');
+    const ytHeaders = {
+      'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
+    };
     try {
-      const subRes = await fetch(`${cleanBaseUrl}&fmt=json3`);
+      const subRes = await fetch(`${cleanBaseUrl}&fmt=json3`, { headers: ytHeaders });
       const rawJson = await subRes.text();
       if (rawJson.trim().startsWith('{')) {
         const subJson = JSON.parse(rawJson);
@@ -164,7 +167,7 @@ async function extractTranscriptInJs(url: string): Promise<TranscriptSegment[]> 
       // Fall through to XML timedtext fetch
     }
 
-    const xmlRes = await fetch(cleanBaseUrl);
+    const xmlRes = await fetch(cleanBaseUrl, { headers: ytHeaders });
     const xmlText = await xmlRes.text();
     return parseTimedTextXml(xmlText);
   } catch (err: any) {
