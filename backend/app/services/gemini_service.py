@@ -10,7 +10,9 @@ from app.core.config import settings
 ACTIVE_MODELS = [
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-2.5-pro",
 ]
 
 class GeminiKeyPool:
@@ -107,6 +109,11 @@ class GeminiKeyPool:
             if masked_key in self._key_stats:
                 self._key_stats[masked_key]["total_requests"] += 1
                 self._key_stats[masked_key]["status"] = "HEALTHY"
+
+    def report_transient_error(self, masked_key: str):
+        with self._lock:
+            if masked_key in self._key_stats:
+                self._key_stats[masked_key]["total_errors"] += 1
 
     def report_rate_limit(self, masked_key: str, cooldown_seconds: int = 60):
         with self._lock:
@@ -236,6 +243,26 @@ def _split_transcript_chunks(transcript_text: str, max_chars: int = 48000, max_c
     return chunks or [transcript_text[:max_chars]]
 
 
+def _safe_parse_json(raw_text: str) -> dict:
+    """Parse Gemini JSON output robustly even if wrapped in markdown fences or extra prose."""
+    text = (raw_text or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    try:
+        return json.loads(text, strict=False)
+    except json.JSONDecodeError:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            return json.loads(text[start:end + 1], strict=False)
+        raise
+
+
 def _call_gemini_single(prompt: str) -> dict:
     """Execute one Gemini JSON generation call across healthy keys & models with jitter backoff."""
     active_keys = settings.GEMINI_API_KEYS
@@ -256,7 +283,7 @@ def _call_gemini_single(prompt: str) -> dict:
                         temperature=0.3,
                     ),
                 )
-                parsed = json.loads(response.text)
+                parsed = _safe_parse_json(response.text)
                 key_pool.report_success(masked_key)
                 return parsed
             except Exception as e:
@@ -273,11 +300,13 @@ def _call_gemini_single(prompt: str) -> dict:
                     key_pool.report_rate_limit(masked_key, cooldown_seconds=60)
                     break
                 elif "503" in err_str or "504" in err_str or "unavailable" in err_str or "deadline" in err_str or "timeout" in err_str:
+                    key_pool.report_transient_error(masked_key)
                     backoff = min(2.5, 0.4 * (2 ** min(attempt, 3))) + random.uniform(0.05, 0.45)
                     print(f"Transient error on {model_name}/{masked_key}: {e}. Backing off {backoff:.2f}s...")
                     time.sleep(backoff)
                     continue
                 else:
+                    key_pool.report_transient_error(masked_key)
                     print(f"Model {model_name} on key {masked_key} error: {e}. Trying next model...")
                     continue
 
