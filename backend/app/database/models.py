@@ -103,3 +103,13 @@ class AppAnnouncement(Base):
     is_active = Column(Integer, default=1)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+
+class SecurityAuditLog(Base):
+    """Retained for 1 year per DPDP Rule 6(1)(e) / Rule 8(3), then auto-erased."""
+    __tablename__ = "security_audit_logs"
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    event_type = Column(String(80), nullable=False)
+    actor_email = Column(String(255), nullable=True)
+    detail = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+

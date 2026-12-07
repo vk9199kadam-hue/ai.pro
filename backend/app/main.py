@@ -1,6 +1,7 @@
 import asyncio
 import os
 import time
+from datetime import datetime, timedelta
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -9,7 +10,8 @@ from app.api.analyze import router as analyze_router
 from app.api.credits import router as credits_router
 from app.api.auth import router as auth_router
 from app.api.admin import router as admin_router, public_updates_router
-from app.database.session import init_db
+from app.database.models import OtpCode, RefreshToken, SecurityAuditLog
+from app.database.session import SessionLocal, init_db
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -38,9 +40,28 @@ def _cleanup_expired_media_files():
                 pass
 
 
+def _cleanup_expired_auth_and_logs():
+    """DPDP Rule 8 & 6(1)(e): purge expired OTPs (>24h), old revoked tokens (>30d), and >1-year audit logs."""
+    db = SessionLocal()
+    try:
+        now = datetime.utcnow()
+        db.query(OtpCode).filter(OtpCode.created_at < now - timedelta(hours=24)).delete()
+        db.query(RefreshToken).filter(
+            RefreshToken.created_at < now - timedelta(days=30),
+            (RefreshToken.revoked == 1) | (RefreshToken.expires_at < now),
+        ).delete()
+        db.query(SecurityAuditLog).filter(SecurityAuditLog.created_at < now - timedelta(days=365)).delete()
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
 async def _periodic_media_cleanup():
     while True:
         _cleanup_expired_media_files()
+        _cleanup_expired_auth_and_logs()
         await asyncio.sleep(6 * 3600)
 
 
